@@ -48,3 +48,6 @@ venv/
 *.db
 *.db-wal
 *.db-shm
+
+# Arduino Wi-Fi credentials (see secrets.example.h in each sketch)
+secrets.h

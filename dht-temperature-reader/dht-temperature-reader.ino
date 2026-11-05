@@ -5,8 +5,16 @@
 #define DHTPIN D5          // Pino de dados do DHT22
 #define DHTTYPE DHT22     // Tipo do sensor
 
-const char* ssid = "TchucosHome-2.4GHz";
-const char* password = "novasauroras";
+// Wi-Fi credentials live in secrets.h, which git ignores.
+// Copy secrets.example.h to secrets.h and fill it in.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#error "Missing secrets.h: copy secrets.example.h to secrets.h and fill in your Wi-Fi network"
+#endif
+
+const char* ssid = WIFI_SSID;
+const char* password = WIFI_PASSWORD;
 
 const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/temperatura";  // Endpoint do servidor
 
