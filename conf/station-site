@@ -29,9 +29,19 @@ server {
     root /var/www/estacao;
     index index.html;
 
-    # Página principal e arquivos estáticos
+    # Página principal e arquivos estáticos.
+    # "no-cache" makes the browser check with the server before reusing a file.
+    # An unchanged file costs only a tiny "304 Not Modified" reply, and after an
+    # update the browser never mixes new HTML with old JavaScript or CSS.
     location / {
+        add_header Cache-Control "no-cache" always;
         try_files $uri $uri/ =404;
+    }
+
+    # The vendored chart library only changes with its version, so it can be kept.
+    location /vendor/ {
+        add_header Cache-Control "public, max-age=2592000" always;
+        try_files $uri =404;
     }
 
     # API continua disponível via HTTPS também (opcional)
