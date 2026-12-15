@@ -5,9 +5,9 @@
 // Libraries: "Adafruit AHTX0" and "Adafruit BMP280" (Library Manager).
 //
 // Onboard RGB LED:
-//   fast red blinking   -> a sensor couldn't be read (check SDA/SCL/power contacts)
-//   slow amber blinking -> readings couldn't be sent (Wi-Fi or server)
-//   short green flash   -> a reading was sent successfully
+//   steady green      -> everything working
+//   fast red blinking -> a sensor couldn't be read (check SDA/SCL/power contacts)
+//   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
 
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -59,7 +59,6 @@ unsigned long envios = 0;
 // Read by the LED task. A sensor fault takes priority over a send fault.
 volatile bool sensorFault = false;
 volatile bool sendFault = false;
-volatile bool flashOk = false;
 
 // ---------------------------------------------------------------------------
 // LED. Runs in its own task, so it keeps blinking while Wi-Fi or HTTP blocks.
@@ -76,15 +75,19 @@ void piscar(uint8_t r, uint8_t g, uint8_t b, uint32_t ms) {
 }
 
 void ledTask(void*) {
+  bool green = false;
   for (;;) {
     if (sensorFault) {
-      piscar(255, 0, 0, 100);    // fast red
+      piscar(255, 0, 0, 100);   // fast red
+      green = false;
     } else if (sendFault) {
-      piscar(255, 120, 0, 1000); // slow amber
-    } else if (flashOk) {
-      flashOk = false;
-      piscar(0, 255, 0, 80);     // one short green flash
+      piscar(255, 0, 0, 1000);  // slow red
+      green = false;
     } else {
+      if (!green) {
+        led(0, 255, 0);         // steady green, written only when it changes
+        green = true;
+      }
       vTaskDelay(pdMS_TO_TICKS(50));
     }
   }
@@ -201,7 +204,6 @@ bool enviar(const char* payload) {
 
 void setup() {
   Serial.begin(115200);
-  led(0, 0, 0);
   xTaskCreate(ledTask, "led", 2048, nullptr, 1, nullptr);
 
   Wire.begin(I2C_SDA, I2C_SCL);
@@ -253,7 +255,6 @@ void loop() {
   bool enviado = WiFi.status() == WL_CONNECTED && enviar(payload);
   if (enviado) {
     envios++;
-    flashOk = !sensorFault;  // the green flash would only queue up behind the red blinking
   } else {
     falhasEnvio++;
   }
