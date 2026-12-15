@@ -33,6 +33,11 @@ LIMITS = {
 EXPIRY_SECONDS = 5 * 60
 STATS_WINDOW_HOURS = (3, 6, 12, 24)
 
+# Trend: average of the last TREND_AVERAGE_MINUTES minus the average of the same
+# span TREND_HOURS earlier. Averaging smooths out sensor noise.
+TREND_HOURS = 3
+TREND_AVERAGE_MINUTES = 15
+
 # periodo -> (span in seconds, bucket size in seconds)
 HISTORY_PERIODS = {
     "3h": (3 * 3600, 60),
@@ -174,6 +179,27 @@ def build_stats_for_measure(db, metric, timestamp):
     return stats
 
 
+def build_trend(db, metric, timestamp):
+    """Change over TREND_HOURS, or None without data at both ends."""
+    now_minute = timestamp // 60000 * 60
+    span = TREND_AVERAGE_MINUTES * 60
+
+    def average(end):
+        return db.execute(
+            """
+            SELECT SUM(sum) / SUM(n) FROM readings_1m
+            WHERE metric = ? AND minute_ts > ? AND minute_ts <= ?
+            """,
+            (metric, end - span, end),
+        ).fetchone()[0]
+
+    recent = average(now_minute)
+    earlier = average(now_minute - TREND_HOURS * 3600)
+    if recent is None or earlier is None:
+        return None
+    return recent - earlier
+
+
 @app.route("/api/temperatura", methods=["POST"])
 def post_temperatura():
     """Outdoor station: temperature and humidity, plus pressure when available."""
@@ -253,6 +279,7 @@ def get_status():
             "idade_s": age_seconds,
             "expirado": age_seconds is None or age_seconds > EXPIRY_SECONDS,
             "estatisticas": build_stats_for_measure(db, metric, timestamp),
+            "tendencia_3h": build_trend(db, metric, timestamp),
         }
 
     return jsonify(result)

@@ -229,6 +229,36 @@ class PressureAndIndoorTests(ProxyTestCase):
         self.assertIn(22.0, series["temperatura_interna"]["media"])
 
 
+class TrendTests(ProxyTestCase):
+    def post_pressure(self, value):
+        response = self.client.post(
+            "/api/temperatura", json={"temperatura": 20, "humidade": 50, "pressao": value}
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_trend_compares_recent_average_with_three_hours_earlier(self):
+        start = self.now
+        # Two readings 3 h ago, averaging 1010, then two now, averaging 1012.
+        self.post_pressure(1009.0)
+        self.now += MINUTE_MS
+        self.post_pressure(1011.0)
+        self.now = start + 3 * HOUR_MS
+        self.post_pressure(1011.5)
+        self.now += MINUTE_MS
+        self.post_pressure(1012.5)
+
+        self.assertAlmostEqual(self.status()["pressao"]["tendencia_3h"], 2.0)
+
+    def test_trend_is_null_without_data_three_hours_ago(self):
+        self.post_pressure(1010.0)
+        self.assertIsNone(self.status()["pressao"]["tendencia_3h"])
+
+    def test_trend_is_null_without_recent_data(self):
+        self.post_pressure(1010.0)
+        self.now += 3 * HOUR_MS
+        self.assertIsNone(self.status()["pressao"]["tendencia_3h"])
+
+
 class PersistenceTests(ProxyTestCase):
     def test_data_survives_restart(self):
         self.post_wind(6.5)
