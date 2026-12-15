@@ -17,6 +17,9 @@
   --hum: #2f6fae;
   --hum-soft: #dff0ff;
 
+  --pres: #6b4fb3;
+  --pres-soft: #ece6fb;
+
   --max-bg: #fff0d8;
   --avg-bg: #e7f1ff;
   --min-bg: #e4f6ec;
@@ -93,9 +96,45 @@ body {
   border-color: #f4b6b0;
 }
 
+/* Accent colours per metric; indoor readings share the outdoor colours. */
+[data-metric="vento"] {
+  --accent: var(--wind);
+  --accent-soft: var(--wind-soft);
+  --accent-light: #f0bc49;
+}
+
+[data-metric="temperatura"],
+[data-metric="temperatura_interna"] {
+  --accent: var(--temp);
+  --accent-soft: var(--temp-soft);
+  --accent-light: #f28f82;
+}
+
+[data-metric="humidade"],
+[data-metric="humidade_interna"] {
+  --accent: var(--hum);
+  --accent-soft: var(--hum-soft);
+  --accent-light: #74b6f0;
+}
+
+[data-metric="pressao"] {
+  --accent: var(--pres);
+  --accent-soft: var(--pres-soft);
+  --accent-light: #a68ce0;
+}
+
+.group-title {
+  margin: 0 0 8px 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .current-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin-bottom: 16px;
 }
@@ -125,16 +164,8 @@ body {
   height: 6px;
 }
 
-.metric-card-wind::before {
-  background: linear-gradient(90deg, var(--wind), #f0bc49);
-}
-
-.metric-card-temp::before {
-  background: linear-gradient(90deg, var(--temp), #f28f82);
-}
-
-.metric-card-hum::before {
-  background: linear-gradient(90deg, var(--hum), #74b6f0);
+.metric-card::before {
+  background: linear-gradient(90deg, var(--accent), var(--accent-light));
 }
 
 .metric-top {
@@ -151,19 +182,7 @@ body {
   display: grid;
   place-items: center;
   font-size: 1.15rem;
-  background: var(--panel-soft);
-}
-
-.metric-card-wind .metric-icon {
-  background: var(--wind-soft);
-}
-
-.metric-card-temp .metric-icon {
-  background: var(--temp-soft);
-}
-
-.metric-card-hum .metric-icon {
-  background: var(--hum-soft);
+  background: var(--accent-soft, var(--panel-soft));
 }
 
 .metric-label {
@@ -324,22 +343,11 @@ body {
   width: 14px;
   height: 2px;
   border-radius: 1px;
+  background: var(--accent);
 }
 
 .history-key-none {
   background: transparent;
-}
-
-.history-key-vento {
-  background: var(--wind);
-}
-
-.history-key-temperatura {
-  background: var(--temp);
-}
-
-.history-key-humidade {
-  background: var(--hum);
 }
 
 .history-plot {
@@ -491,16 +499,8 @@ body {
   flex: 0 0 auto;
 }
 
-.stats-card-vento .stats-icon {
-  background: var(--wind-soft);
-}
-
-.stats-card-temperatura .stats-icon {
-  background: var(--temp-soft);
-}
-
-.stats-card-humidade .stats-icon {
-  background: var(--hum-soft);
+.stats-card .stats-icon {
+  background: var(--accent-soft);
 }
 
 .stats-card-header h3 {
@@ -516,16 +516,8 @@ body {
   flex: 0 0 auto;
 }
 
-.stats-card-vento .stats-card-header h3 {
-  color: var(--wind);
-}
-
-.stats-card-temperatura .stats-card-header h3 {
-  color: var(--temp);
-}
-
-.stats-card-humidade .stats-card-header h3 {
-  color: var(--hum);
+.stats-card[data-metric] .stats-card-header h3 {
+  color: var(--accent);
 }
 
 .stats-table-wrapper {
@@ -607,7 +599,10 @@ body {
 }
 
 @media (max-width: 980px) {
-  .current-grid,
+  .current-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .stats-cards {
     grid-template-columns: 1fr;
   }
@@ -680,5 +675,11 @@ body {
   .controls-row,
   .unit-selector {
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .current-grid {
+    grid-template-columns: 1fr;
   }
 }

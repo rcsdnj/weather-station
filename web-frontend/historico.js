@@ -5,7 +5,6 @@
   const CHART_HEIGHT = 200;
   const LOCALE = "pt";
 
-  const COLOR_VARS = { vento: "--wind", temperatura: "--temp", humidade: "--hum" };
   const FONT = "12px Arial, Helvetica, sans-serif";
   const AXIS_TEXT = cssVar("--muted");
   const GRID = cssVar("--border");
@@ -74,7 +73,7 @@
       if (metricName === "vento") {
         return [0, Math.max(high, 1)];
       }
-      if (metricName === "humidade") {
+      if (metricName === "humidade" || metricName === "humidade_interna") {
         return [Math.max(low, 0), Math.min(high, 100)];
       }
       return [low, high];
@@ -92,7 +91,7 @@
       row.className = "history-tooltip-row";
 
       const key = document.createElement("span");
-      key.className = withKey ? `history-key history-key-${metricName}` : "history-key history-key-none";
+      key.className = withKey ? "history-key" : "history-key history-key-none";
       row.appendChild(key);
 
       const strong = document.createElement("strong");
@@ -148,9 +147,22 @@
     };
   }
 
+  function createFigure(metricName) {
+    const figure = document.createElement("figure");
+    figure.className = "history-chart";
+    figure.dataset.metric = metricName;
+    figure.innerHTML = `
+      <figcaption><span class="history-key" aria-hidden="true"></span><span>${getMetricTitle(metricName)} (<span class="history-unit"></span>)</span></figcaption>
+      <div class="history-plot"><p class="history-empty" hidden>Sem dados neste período</p></div>
+    `;
+    container.appendChild(figure);
+  }
+
   function createChart(metricName) {
-    const color = cssVar(COLOR_VARS[metricName]);
-    const plotElement = figureFor(metricName).querySelector(".history-plot");
+    const figure = figureFor(metricName);
+    // Each metric's colour is set in index.css, keyed by data-metric.
+    const color = getComputedStyle(figure).getPropertyValue("--accent").trim();
+    const plotElement = figure.querySelector(".history-plot");
     const axis = {
       stroke: AXIS_TEXT,
       font: FONT,
@@ -187,8 +199,9 @@
           },
           {
             ...axis,
+            // No thousands separator: in Portuguese "1.013" would read as a decimal.
             size: 48,
-            values: (u, splits) => splits.map(split => split.toLocaleString(LOCALE, { maximumFractionDigits: 1 }))
+            values: (u, splits) => splits.map(split => split.toLocaleString(LOCALE, { maximumFractionDigits: 1, useGrouping: false }))
           }
         ],
         series: [
@@ -299,6 +312,7 @@
       });
   }
 
+  metricsOrder.forEach(createFigure);
   metricsOrder.forEach(metricName => {
     charts[metricName] = createChart(metricName);
   });

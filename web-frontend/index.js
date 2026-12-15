@@ -7,7 +7,17 @@ let ultimaLeitura = null;
 let ultimaLeituraEm = null;
 let statsRenderizadas = null;
 
-const metricsOrder = ["vento", "temperatura", "humidade"];
+// Display details per metric, in display order. `label` is the short name used in
+// the status badge and the history table. The wind unit follows the user's choice.
+const METRICS = {
+  vento: { label: "Vento", title: "Velocidade do vento", unit: null, icon: "🌬️" },
+  temperatura: { label: "Temperatura", title: "Temperatura", unit: "°C", icon: "🌡️" },
+  humidade: { label: "Humidade", title: "Humidade", unit: "%", icon: "💧" },
+  pressao: { label: "Pressão", title: "Pressão atmosférica", unit: "hPa", icon: "⏲️" },
+  temperatura_interna: { label: "Temp. interior", title: "Temperatura interior", unit: "°C", icon: "🌡️" },
+  humidade_interna: { label: "Humid. interior", title: "Humidade interior", unit: "%", icon: "💧" }
+};
+const metricsOrder = Object.keys(METRICS);
 const windowsOrder = ["3h", "6h", "12h", "24h"];
 
 function carregarUnidade() {
@@ -66,55 +76,19 @@ function formatMetricValue(metricName, value) {
 }
 
 function getMetricLabel(metricName) {
-  switch (metricName) {
-    case "vento":
-      return "Vento";
-    case "temperatura":
-      return "Temperatura";
-    case "humidade":
-      return "Humidade";
-    default:
-      return metricName;
-  }
+  return METRICS[metricName]?.label ?? metricName;
 }
 
 function getMetricTitle(metricName) {
-  switch (metricName) {
-    case "vento":
-      return "Velocidade do vento";
-    case "temperatura":
-      return "Temperatura";
-    case "humidade":
-      return "Humidade";
-    default:
-      return metricName;
-  }
+  return METRICS[metricName]?.title ?? metricName;
 }
 
 function getMetricUnit(metricName) {
-  switch (metricName) {
-    case "vento":
-      return getWindUnitLabel();
-    case "temperatura":
-      return "°C";
-    case "humidade":
-      return "%";
-    default:
-      return "";
-  }
+  return metricName === "vento" ? getWindUnitLabel() : METRICS[metricName]?.unit ?? "";
 }
 
 function getMetricIcon(metricName) {
-  switch (metricName) {
-    case "vento":
-      return "🌬️";
-    case "temperatura":
-      return "🌡️";
-    case "humidade":
-      return "💧";
-    default:
-      return "•";
-  }
+  return METRICS[metricName]?.icon ?? "•";
 }
 
 function getWindowLabel(windowKey) {
@@ -145,7 +119,7 @@ function renderStatsCards(data) {
     const stats = metric.estatisticas;
 
     html += `
-      <article class="stats-card stats-card-${metricName}">
+      <article class="stats-card" data-metric="${metricName}">
         <div class="stats-card-header">
           <div class="stats-card-title-wrap">
             <span class="stats-icon" aria-hidden="true">${getMetricIcon(metricName)}</span>
@@ -294,13 +268,10 @@ function atualizarValores(data) {
 }
 
 function renderizarValores(data) {
-  const vel = convertWindValue(data.vento?.valor);
-  const temp = parseFloat(data.temperatura?.valor);
-  const hum = parseFloat(data.humidade?.valor);
-
-  document.getElementById("vel").innerText = vel !== null ? vel.toFixed(1) : "--";
-  document.getElementById("temp").innerText = Number.isFinite(temp) ? temp.toFixed(1) : "--";
-  document.getElementById("hum").innerText = Number.isFinite(hum) ? hum.toFixed(1) : "--";
+  metricsOrder.forEach(metricName => {
+    const card = document.querySelector(`.metric-card[data-metric="${metricName}"]`);
+    card.querySelector(".metric-value").innerText = formatMetricValue(metricName, data[metricName]?.valor);
+  });
   document.getElementById("unidade").innerText = getWindUnitLabel();
 
   renderStatsCards(data);

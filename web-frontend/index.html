@@ -17,38 +17,74 @@
       <div class="weather-badge" id="status-badge" role="status">Verificando…</div>
     </header>
 
+    <h2 class="group-title">Exterior</h2>
     <section class="current-grid">
-      <div class="metric-card metric-card-wind" data-metric="vento">
+      <div class="metric-card" data-metric="vento">
         <div class="metric-top">
           <div class="metric-icon" aria-hidden="true">🌬️</div>
           <div class="metric-label">Velocidade do vento</div>
         </div>
         <div class="metric-value-row">
-          <span id="vel" class="metric-value">--</span>
-          <span id="unidade" class="metric-unit">km/h</span>
+          <span class="metric-value">--</span>
+          <span class="metric-unit" id="unidade">km/h</span>
         </div>
         <p class="metric-age">&nbsp;</p>
       </div>
-
-      <div class="metric-card metric-card-temp" data-metric="temperatura">
+      <div class="metric-card" data-metric="temperatura">
         <div class="metric-top">
           <div class="metric-icon" aria-hidden="true">🌡️</div>
           <div class="metric-label">Temperatura</div>
         </div>
         <div class="metric-value-row">
-          <span id="temp" class="metric-value">--</span>
+          <span class="metric-value">--</span>
           <span class="metric-unit">°C</span>
         </div>
         <p class="metric-age">&nbsp;</p>
       </div>
-
-      <div class="metric-card metric-card-hum" data-metric="humidade">
+      <div class="metric-card" data-metric="humidade">
         <div class="metric-top">
           <div class="metric-icon" aria-hidden="true">💧</div>
           <div class="metric-label">Humidade</div>
         </div>
         <div class="metric-value-row">
-          <span id="hum" class="metric-value">--</span>
+          <span class="metric-value">--</span>
+          <span class="metric-unit">%</span>
+        </div>
+        <p class="metric-age">&nbsp;</p>
+      </div>
+      <div class="metric-card" data-metric="pressao">
+        <div class="metric-top">
+          <div class="metric-icon" aria-hidden="true">⏲️</div>
+          <div class="metric-label">Pressão atmosférica</div>
+        </div>
+        <div class="metric-value-row">
+          <span class="metric-value">--</span>
+          <span class="metric-unit">hPa</span>
+        </div>
+        <p class="metric-age">&nbsp;</p>
+      </div>
+    </section>
+
+    <h2 class="group-title">Interior</h2>
+    <section class="current-grid">
+      <div class="metric-card" data-metric="temperatura_interna">
+        <div class="metric-top">
+          <div class="metric-icon" aria-hidden="true">🌡️</div>
+          <div class="metric-label">Temperatura</div>
+        </div>
+        <div class="metric-value-row">
+          <span class="metric-value">--</span>
+          <span class="metric-unit">°C</span>
+        </div>
+        <p class="metric-age">&nbsp;</p>
+      </div>
+      <div class="metric-card" data-metric="humidade_interna">
+        <div class="metric-top">
+          <div class="metric-icon" aria-hidden="true">💧</div>
+          <div class="metric-label">Humidade</div>
+        </div>
+        <div class="metric-value-row">
+          <span class="metric-value">--</span>
           <span class="metric-unit">%</span>
         </div>
         <p class="metric-age">&nbsp;</p>
@@ -92,20 +128,8 @@
 
       <p class="history-note" id="history-note" hidden>Não foi possível atualizar o histórico.</p>
 
-      <div class="history-charts" id="history-charts">
-        <figure class="history-chart" data-metric="vento">
-          <figcaption><span class="history-key history-key-vento" aria-hidden="true"></span><span>Velocidade do vento (<span class="history-unit"></span>)</span></figcaption>
-          <div class="history-plot"><p class="history-empty" hidden>Sem dados neste período</p></div>
-        </figure>
-        <figure class="history-chart" data-metric="temperatura">
-          <figcaption><span class="history-key history-key-temperatura" aria-hidden="true"></span><span>Temperatura (<span class="history-unit"></span>)</span></figcaption>
-          <div class="history-plot"><p class="history-empty" hidden>Sem dados neste período</p></div>
-        </figure>
-        <figure class="history-chart" data-metric="humidade">
-          <figcaption><span class="history-key history-key-humidade" aria-hidden="true"></span><span>Humidade (<span class="history-unit"></span>)</span></figcaption>
-          <div class="history-plot"><p class="history-empty" hidden>Sem dados neste período</p></div>
-        </figure>
-      </div>
+      <!-- One chart per metric, built by historico.js. -->
+      <div class="history-charts" id="history-charts"></div>
 
       <details class="history-table-details" id="history-table-details">
         <summary>Ver dados em tabela</summary>
