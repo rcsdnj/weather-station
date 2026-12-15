@@ -16,7 +16,8 @@
 const char* ssid = WIFI_SSID;
 const char* password = WIFI_PASSWORD;
 
-const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/temperatura";  // Endpoint do servidor
+// Indoor sensor: stored apart from the outdoor station (aht20-bmp280-reader).
+const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/interno";
 
 DHT dht(DHTPIN, DHTTYPE);
 
