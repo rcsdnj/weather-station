@@ -1,9 +1,18 @@
+// Indoor sensor: DHT22 (temperature, humidity) on an Arduino Nano ESP32.
+//
+// Board: "Arduino Nano ESP32" (package "Arduino ESP32 Boards").
+// Libraries: "DHT sensor library" and "Adafruit Unified Sensor" (Library Manager).
+// Linux upload: needs a udev rule for USB vendor 2341; if the board isn't found,
+// double-tap reset (the LED pulses green) and upload again.
+//
+// Onboard RGB LED:
+//   steady green      -> everything working
+//   fast red blinking -> the DHT22 couldn't be read (check the data/power contacts)
+//   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
+
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <DHT.h>
-
-#define DHTPIN D5          // Pino de dados do DHT22
-#define DHTTYPE DHT22     // Tipo do sensor
 
 // Wi-Fi credentials live in secrets.h, which git ignores.
 // Copy secrets.example.h to secrets.h and fill it in.
@@ -13,24 +22,69 @@
 #error "Missing secrets.h: copy secrets.example.h to secrets.h and fill in your Wi-Fi network"
 #endif
 
-const char* ssid = WIFI_SSID;
-const char* password = WIFI_PASSWORD;
-
-// Indoor sensor: stored apart from the outdoor station (aht20-bmp280-reader).
+// Stored apart from the outdoor station (aht20-bmp280-reader).
 const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/interno";
+
+#define DHTPIN D5      // DHT22 data pin
+#define DHTTYPE DHT22
+
+// The DHT22 can't be read more often than every 2 s; 10 s matches the outdoor station.
+const unsigned long SEND_INTERVAL_MS = 10000;
+const unsigned long WIFI_TIMEOUT_MS = 15000;
+const uint16_t HTTP_TIMEOUT_MS = 5000;
 
 DHT dht(DHTPIN, DHTTYPE);
 
 unsigned long lastSend = 0;
-const unsigned long intervalo = 2000;  // 10 segundos
+bool firstSend = true;
+
+// Faults since boot, printed after a fault so you can see whether a wiring fix helped.
+unsigned long falhasSensor = 0;
+unsigned long falhasEnvio = 0;
+unsigned long envios = 0;
+
+// Read by the LED task. A sensor fault takes priority over a send fault.
+volatile bool sensorFault = false;
+volatile bool sendFault = false;
+
+// ---------------------------------------------------------------------------
+// LED. The Nano ESP32 has three separate LEDs wired inverted: LOW turns one on.
+// Runs in its own task, so it keeps blinking while Wi-Fi or HTTP blocks.
+
+void led(bool red, bool green) {
+  digitalWrite(LED_RED, red ? LOW : HIGH);
+  digitalWrite(LED_GREEN, green ? LOW : HIGH);
+}
+
+void piscarVermelho(uint32_t ms) {
+  led(true, false);
+  vTaskDelay(pdMS_TO_TICKS(ms));
+  led(false, false);
+  vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+void ledTask(void*) {
+  for (;;) {
+    if (sensorFault) {
+      piscarVermelho(100);   // fast red
+    } else if (sendFault) {
+      piscarVermelho(1000);  // slow red
+    } else {
+      led(false, true);      // steady green
+      vTaskDelay(pdMS_TO_TICKS(50));
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 void conectarWiFi() {
   if (WiFi.status() == WL_CONNECTED) return;
 
   Serial.print("Conectando-se ao WiFi");
-  WiFi.begin(ssid, password);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   unsigned long inicio = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - inicio < 15000) {
+  while (WiFi.status() != WL_CONNECTED && millis() - inicio < WIFI_TIMEOUT_MS) {
     delay(500);
     Serial.print(".");
   }
@@ -42,46 +96,99 @@ void conectarWiFi() {
   }
 }
 
+// Reads the DHT22. Returns false if the reading failed or is impossible.
+bool lerDht(float& temp, float& umid) {
+  temp = dht.readTemperature();
+  umid = dht.readHumidity();
+
+  // The library returns NaN when the sensor doesn't answer or the checksum fails.
+  if (isnan(temp) || isnan(umid)) {
+    Serial.println("DHT22 não respondeu: verifique os contatos de dados e alimentação.");
+    return false;
+  }
+  if (temp < -40 || temp > 80 || umid < 0 || umid > 100) {
+    Serial.printf("DHT22 leitura fora da faixa: %.1f °C, %.1f %%\n", temp, umid);
+    return false;
+  }
+  return true;
+}
+
+// Returns whether the server accepted the reading.
+bool enviar(const char* payload) {
+  HTTPClient http;
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  http.begin(serverUrl);
+  http.addHeader("Content-Type", "application/json");
+
+  int httpCode = http.POST((uint8_t*)payload, strlen(payload));
+  bool ok = httpCode == HTTP_CODE_OK;
+  if (ok) {
+    Serial.printf("Enviado: %s\n", payload);
+  } else if (httpCode > 0) {
+    Serial.printf("Servidor recusou (%d): %s -> %s\n", httpCode, payload, http.getString().c_str());
+  } else {
+    Serial.printf("Erro ao enviar POST: %s\n", http.errorToString(httpCode).c_str());
+  }
+  http.end();
+  return ok;
+}
+
+void imprimirFalhas() {
+  Serial.printf("Falhas desde o início: sensor=%lu envio=%lu (envios ok=%lu)\n",
+                falhasSensor, falhasEnvio, envios);
+}
+
 void setup() {
   Serial.begin(115200);
+
+  pinMode(LED_RED, OUTPUT);
+  pinMode(LED_GREEN, OUTPUT);
+  pinMode(LED_BLUE, OUTPUT);
+  digitalWrite(LED_BLUE, HIGH);  // blue is never used
+  led(false, false);
+  xTaskCreate(ledTask, "led", 2048, nullptr, 1, nullptr);
+
   dht.begin();
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   conectarWiFi();
 }
 
 void loop() {
-  if (WiFi.status() != WL_CONNECTED) {
-    conectarWiFi();
-    // se não conseguir conectar, aguarda até a próxima iteração
-    if (WiFi.status() != WL_CONNECTED) return;
+  unsigned long now = millis();
+  if (!firstSend && now - lastSend < SEND_INTERVAL_MS) {
+    delay(50);
+    return;
+  }
+  // Counted from the attempt, so a failure waits a full interval instead of retrying at once.
+  lastSend = now;
+  firstSend = false;
+
+  // Read first, so a sensor fault shows on the LED even while Wi-Fi is down.
+  float temp, umid;
+  bool lido = lerDht(temp, umid);
+  sensorFault = !lido;
+  if (!lido) {
+    falhasSensor++;
+    imprimirFalhas();
+    return;
   }
 
-  unsigned long now = millis();
-  if (now - lastSend >= intervalo) {
-    lastSend = now;
+  char payload[64];
+  snprintf(payload, sizeof(payload), "{\"temperatura\":%.1f,\"humidade\":%.1f}", temp, umid);
 
-    float temp = dht.readTemperature();
-    float umid = dht.readHumidity();
+  conectarWiFi();
+  bool enviado = WiFi.status() == WL_CONNECTED && enviar(payload);
+  if (enviado) {
+    envios++;
+  } else {
+    falhasEnvio++;
+  }
+  sendFault = !enviado;
 
-    if (isnan(temp) || isnan(umid)) {
-      Serial.println("Leitura inválida do DHT22.");
-      return;
-    }
-
-    HTTPClient http;
-    http.begin(serverUrl);
-    http.addHeader("Content-Type", "application/json");
-
-    String payload = "{\"temperatura\":" + String(temp, 1) + ",\"humidade\":" + String(umid, 1) + "}";
-    int httpCode = http.POST(payload);
-
-    if (httpCode > 0) {
-      Serial.println("POST enviado com sucesso:");
-      Serial.println("Código: " + String(httpCode));
-      Serial.println("Payload: " + payload);
-    } else {
-      Serial.println("Erro ao enviar POST: " + http.errorToString(httpCode));
-    }
-
-    http.end();
+  if (falhasSensor > 0 || falhasEnvio > 0) {
+    imprimirFalhas();
   }
 }
