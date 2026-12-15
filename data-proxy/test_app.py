@@ -167,6 +167,68 @@ class ValidationTests(ProxyTestCase):
         self.assertEqual((response.status_code, response.text), (200, "OK"))
 
 
+class PressureAndIndoorTests(ProxyTestCase):
+    def assert_rejected(self, path, body):
+        response = self.client.post(path, data=body, content_type="application/json")
+        self.assertEqual(response.status_code, 400, body)
+
+    def test_outdoor_payload_with_pressure_stores_all_three(self):
+        # Exactly what aht20-bmp280-reader sends.
+        response = self.client.post(
+            "/api/temperatura",
+            data='{"temperatura":23.4,"humidade":61.2,"pressao":1013.2}',
+            content_type="application/json",
+        )
+        self.assertEqual((response.status_code, response.text), (200, "OK"))
+        data = self.status()
+        self.assertEqual(data["temperatura"]["valor"], 23.4)
+        self.assertEqual(data["humidade"]["valor"], 61.2)
+        self.assertEqual(data["pressao"]["valor"], 1013.2)
+        self.assertFalse(data["pressao"]["expirado"])
+
+    def test_pressure_is_optional(self):
+        self.post_temp(20.0, 50.0)
+        data = self.status()
+        self.assertEqual(data["temperatura"]["valor"], 20.0)
+        self.assertIsNone(data["pressao"]["valor"])
+
+    def test_invalid_pressure_rejects_the_whole_post(self):
+        for bad in ("299.9", "1100.1", '"abc"', "null", "true"):
+            self.assert_rejected(
+                "/api/temperatura", '{"temperatura": 20, "humidade": 50, "pressao": %s}' % bad
+            )
+        self.assertEqual(self.count("readings"), 0)
+
+    def test_indoor_readings_are_kept_apart_from_outdoor(self):
+        response = self.client.post(
+            "/api/interno",
+            data='{"temperatura":24.5,"humidade":48.0}',
+            content_type="application/json",
+        )
+        self.assertEqual((response.status_code, response.text), (200, "OK"))
+        self.post_temp(15.0, 80.0)
+
+        data = self.status()
+        self.assertEqual(data["temperatura_interna"]["valor"], 24.5)
+        self.assertEqual(data["humidade_interna"]["valor"], 48.0)
+        self.assertEqual(data["temperatura"]["valor"], 15.0)
+        self.assertEqual(data["humidade"]["valor"], 80.0)
+
+    def test_indoor_payload_is_validated(self):
+        self.assert_rejected("/api/interno", '{"temperatura": 20}')
+        self.assert_rejected("/api/interno", '{"temperatura": 20, "humidade": 101}')
+        self.assert_rejected("/api/interno", "not json")
+        self.assertEqual(self.count("readings"), 0)
+
+    def test_history_includes_new_metrics(self):
+        self.client.post("/api/temperatura", json={"temperatura": 20, "humidade": 50, "pressao": 1000})
+        self.client.post("/api/interno", json={"temperatura": 22, "humidade": 45})
+        series = self.client.get("/api/historico?periodo=3h").get_json()["series"]
+        self.assertEqual(set(series), set(app_module.METRICS))
+        self.assertIn(1000.0, series["pressao"]["media"])
+        self.assertIn(22.0, series["temperatura_interna"]["media"])
+
+
 class PersistenceTests(ProxyTestCase):
     def test_data_survives_restart(self):
         self.post_wind(6.5)

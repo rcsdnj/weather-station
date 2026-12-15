@@ -10,13 +10,24 @@ app.config["DB_PATH"] = os.environ.get(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "weather.db"),
 )
 
-METRICS = ("temperatura", "humidade", "vento")
+# Outdoor metrics keep their original names, so their history continues.
+METRICS = (
+    "temperatura",
+    "humidade",
+    "vento",
+    "pressao",
+    "temperatura_interna",
+    "humidade_interna",
+)
 
 # Plausible (min, max) per metric; anything outside is rejected on ingest.
 LIMITS = {
-    "temperatura": (-40.0, 80.0),  # DHT22 operating range, in °C
-    "humidade": (0.0, 100.0),      # %
-    "vento": (0.0, 100.0),         # m/s
+    "temperatura": (-40.0, 80.0),          # °C, within the AHT20 and DHT22 ranges
+    "humidade": (0.0, 100.0),              # %
+    "vento": (0.0, 100.0),                 # m/s
+    "pressao": (300.0, 1100.0),            # hPa, the BMP280 range
+    "temperatura_interna": (-40.0, 80.0),  # °C
+    "humidade_interna": (0.0, 100.0),      # %
 }
 
 EXPIRY_SECONDS = 5 * 60
@@ -165,6 +176,7 @@ def build_stats_for_measure(db, metric, timestamp):
 
 @app.route("/api/temperatura", methods=["POST"])
 def post_temperatura():
+    """Outdoor station: temperature and humidity, plus pressure when available."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
         return "Erro: JSON inválido", 400
@@ -174,7 +186,33 @@ def post_temperatura():
     if temperature is None or humidity is None:
         return "Erro: temperatura ou humidade inválida", 400
 
-    store_readings({"temperatura": temperature, "humidade": humidity})
+    measures = {"temperatura": temperature, "humidade": humidity}
+
+    # Pressure is optional, so a missing BMP280 doesn't block the other readings,
+    # but a value that is sent must be valid.
+    if "pressao" in payload:
+        pressure = parse_measure(payload, "pressao", "pressao")
+        if pressure is None:
+            return "Erro: pressão inválida", 400
+        measures["pressao"] = pressure
+
+    store_readings(measures)
+    return "OK", 200
+
+
+@app.route("/api/interno", methods=["POST"])
+def post_interno():
+    """Indoor sensor: same payload as the outdoor one, stored under separate metrics."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return "Erro: JSON inválido", 400
+
+    temperature = parse_measure(payload, "temperatura", "temperatura_interna")
+    humidity = parse_measure(payload, "humidade", "humidade_interna")
+    if temperature is None or humidity is None:
+        return "Erro: temperatura ou humidade inválida", 400
+
+    store_readings({"temperatura_interna": temperature, "humidade_interna": humidity})
     return "OK", 200
 
 
