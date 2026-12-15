@@ -147,7 +147,10 @@
     };
   }
 
-  function createFigure(metricName) {
+  function createFigure(metricName, index) {
+    if (index === 0 || METRICS[metricsOrder[index - 1]].grupo !== METRICS[metricName].grupo) {
+      container.insertAdjacentHTML("beforeend", groupHeading(METRICS[metricName].grupo));
+    }
     const figure = document.createElement("figure");
     figure.className = "history-chart";
     figure.dataset.metric = metricName;

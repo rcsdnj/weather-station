@@ -20,6 +20,14 @@
   --pres: #6b4fb3;
   --pres-soft: #ece6fb;
 
+  --ext: #2c6c9e;
+  --ext-bg: #e2f0fa;
+  --ext-border: #c3dcee;
+
+  --int: #a35d24;
+  --int-bg: #fbeee0;
+  --int-border: #efd5ba;
+
   --max-bg: #fff0d8;
   --avg-bg: #e7f1ff;
   --min-bg: #e4f6ec;
@@ -123,20 +131,93 @@ body {
   --accent-light: #a68ce0;
 }
 
-.group-title {
-  margin: 0 0 8px 4px;
+/* Exterior and Interior: tinted panels, side by side on wide screens. */
+.groups {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.group {
+  --group: var(--ext);
+  padding: 14px 16px 16px;
+  border: 1px solid var(--ext-border);
+  border-radius: 24px;
+  background: var(--ext-bg);
+}
+
+.group-interior {
+  --group: var(--int);
+  border-color: var(--int-border);
+  background: var(--int-bg);
+}
+
+.group-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.group-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 6px rgba(24, 54, 84, 0.08);
+}
+
+.group-header h2 {
+  margin: 0;
+  color: var(--group);
+  font-size: 1.3rem;
+  letter-spacing: -0.01em;
+}
+
+.group-header p {
+  margin: 2px 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 0.88rem;
 }
 
 .current-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.group-interior .current-grid {
+  grid-template-columns: 1fr;
+}
+
+/* Group headings inside the history and summary panels. */
+.section-group-title {
+  --group: var(--ext);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  margin: 6px 0 -4px;
+  color: var(--group);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.section-group-interior {
+  --group: var(--int);
+}
+
+.section-group-title::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--group);
+  opacity: 0.25;
 }
 
 .metric-card,
@@ -210,8 +291,73 @@ body {
   font-weight: 600;
 }
 
+/* Derived reading under the value; same height in every card so they line up. */
+.metric-extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-height: 28px;
+  margin: 12px 0 0;
+  font-size: 0.88rem;
+}
+
+.metric-extra .extra-label {
+  color: var(--muted);
+}
+
+.metric-extra strong {
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact km/h | m/s switch inside the wind card. */
+.unit-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-soft);
+}
+
+.unit-toggle label {
+  position: relative;
+}
+
+.unit-toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.unit-toggle span {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.unit-toggle input:checked + span {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.unit-toggle input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.metric-card.is-stale .metric-extra strong {
+  opacity: 0.5;
+}
+
 .metric-age {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   color: var(--muted);
   font-size: 0.85rem;
 }
@@ -235,8 +381,7 @@ body {
   margin-bottom: 16px;
 }
 
-.panel-header h2,
-.controls-header h2 {
+.panel-header h2 {
   margin: 0 0 4px;
   font-size: 1.2rem;
 }
@@ -245,13 +390,6 @@ body {
   margin: 0;
   color: var(--muted);
   font-size: 0.95rem;
-}
-
-.controls-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
 }
 
 .control-label {
@@ -464,7 +602,8 @@ body {
 
 .stats-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Two columns: 4 exterior cards make a 2×2 block and the 2 interior cards a row. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-top: 14px;
 }
@@ -599,7 +738,11 @@ body {
 }
 
 @media (max-width: 980px) {
-  .current-grid {
+  .groups {
+    grid-template-columns: 1fr;
+  }
+
+  .group-interior .current-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -672,14 +815,19 @@ body {
     padding: 6px 4px;
   }
 
-  .controls-row,
   .unit-selector {
     align-items: flex-start;
   }
 }
 
 @media (max-width: 480px) {
-  .current-grid {
+  .current-grid,
+  .group-interior .current-grid {
     grid-template-columns: 1fr;
+  }
+
+  .group {
+    padding: 12px;
+    border-radius: 18px;
   }
 }

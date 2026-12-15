@@ -17,99 +17,106 @@
       <div class="weather-badge" id="status-badge" role="status">Verificando…</div>
     </header>
 
-    <h2 class="group-title">Exterior</h2>
-    <section class="current-grid">
-      <div class="metric-card" data-metric="vento">
-        <div class="metric-top">
-          <div class="metric-icon" aria-hidden="true">🌬️</div>
-          <div class="metric-label">Velocidade do vento</div>
+    <div class="groups">
+      <section class="group group-exterior" aria-labelledby="grupo-exterior">
+        <header class="group-header">
+          <span class="group-icon" aria-hidden="true">🌤️</span>
+          <div>
+            <h2 id="grupo-exterior">Exterior</h2>
+            <p>Estação meteorológica</p>
+          </div>
+        </header>
+        <div class="current-grid">
+          <div class="metric-card" data-metric="vento">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">🌬️</div>
+              <div class="metric-label">Velocidade do vento</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              <span class="metric-unit" id="unidade">km/h</span>
+            </div>
+            <div class="metric-extra unit-toggle" role="radiogroup" aria-label="Unidade do vento">
+              <label><input type="radio" name="unidade" value="kmh" checked><span>km/h</span></label>
+              <label><input type="radio" name="unidade" value="ms"><span>m/s</span></label>
+            </div>
+            <p class="metric-age">&nbsp;</p>
+          </div>
+          <div class="metric-card" data-metric="temperatura">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">🌡️</div>
+              <div class="metric-label">Temperatura</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              <span class="metric-unit">°C</span>
+            </div>
+            <p class="metric-extra">&nbsp;</p>
+            <p class="metric-age">&nbsp;</p>
+          </div>
+          <div class="metric-card" data-metric="humidade">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">💧</div>
+              <div class="metric-label">Humidade</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              <span class="metric-unit">%</span>
+            </div>
+            <p class="metric-extra">&nbsp;</p>
+            <p class="metric-age">&nbsp;</p>
+          </div>
+          <div class="metric-card" data-metric="pressao">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">⏲️</div>
+              <div class="metric-label">Pressão atmosférica</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              <span class="metric-unit">hPa</span>
+            </div>
+            <p class="metric-extra">&nbsp;</p>
+            <p class="metric-age">&nbsp;</p>
+          </div>
         </div>
-        <div class="metric-value-row">
-          <span class="metric-value">--</span>
-          <span class="metric-unit" id="unidade">km/h</span>
-        </div>
-        <p class="metric-age">&nbsp;</p>
-      </div>
-      <div class="metric-card" data-metric="temperatura">
-        <div class="metric-top">
-          <div class="metric-icon" aria-hidden="true">🌡️</div>
-          <div class="metric-label">Temperatura</div>
-        </div>
-        <div class="metric-value-row">
-          <span class="metric-value">--</span>
-          <span class="metric-unit">°C</span>
-        </div>
-        <p class="metric-age">&nbsp;</p>
-      </div>
-      <div class="metric-card" data-metric="humidade">
-        <div class="metric-top">
-          <div class="metric-icon" aria-hidden="true">💧</div>
-          <div class="metric-label">Humidade</div>
-        </div>
-        <div class="metric-value-row">
-          <span class="metric-value">--</span>
-          <span class="metric-unit">%</span>
-        </div>
-        <p class="metric-age">&nbsp;</p>
-      </div>
-      <div class="metric-card" data-metric="pressao">
-        <div class="metric-top">
-          <div class="metric-icon" aria-hidden="true">⏲️</div>
-          <div class="metric-label">Pressão atmosférica</div>
-        </div>
-        <div class="metric-value-row">
-          <span class="metric-value">--</span>
-          <span class="metric-unit">hPa</span>
-        </div>
-        <p class="metric-age">&nbsp;</p>
-      </div>
-    </section>
+      </section>
 
-    <h2 class="group-title">Interior</h2>
-    <section class="current-grid">
-      <div class="metric-card" data-metric="temperatura_interna">
-        <div class="metric-top">
-          <div class="metric-icon" aria-hidden="true">🌡️</div>
-          <div class="metric-label">Temperatura</div>
+      <section class="group group-interior" aria-labelledby="grupo-interior">
+        <header class="group-header">
+          <span class="group-icon" aria-hidden="true">🏠</span>
+          <div>
+            <h2 id="grupo-interior">Interior</h2>
+            <p>Dentro de casa</p>
+          </div>
+        </header>
+        <div class="current-grid">
+          <div class="metric-card" data-metric="temperatura_interna">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">🌡️</div>
+              <div class="metric-label">Temperatura</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              <span class="metric-unit">°C</span>
+            </div>
+            <p class="metric-extra">&nbsp;</p>
+            <p class="metric-age">&nbsp;</p>
+          </div>
+          <div class="metric-card" data-metric="humidade_interna">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">💧</div>
+              <div class="metric-label">Humidade</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              <span class="metric-unit">%</span>
+            </div>
+            <p class="metric-extra">&nbsp;</p>
+            <p class="metric-age">&nbsp;</p>
+          </div>
         </div>
-        <div class="metric-value-row">
-          <span class="metric-value">--</span>
-          <span class="metric-unit">°C</span>
-        </div>
-        <p class="metric-age">&nbsp;</p>
-      </div>
-      <div class="metric-card" data-metric="humidade_interna">
-        <div class="metric-top">
-          <div class="metric-icon" aria-hidden="true">💧</div>
-          <div class="metric-label">Humidade</div>
-        </div>
-        <div class="metric-value-row">
-          <span class="metric-value">--</span>
-          <span class="metric-unit">%</span>
-        </div>
-        <p class="metric-age">&nbsp;</p>
-      </div>
-    </section>
-
-    <section class="panel controls-panel">
-      <div class="controls-header">
-        <h2>Preferências</h2>
-      </div>
-
-      <div class="controls-row">
-        <div class="unit-selector">
-          <span class="control-label">Unidade do vento:</span>
-          <label class="radio-pill">
-            <input type="radio" name="unidade" value="kmh" checked>
-            <span>km/h</span>
-          </label>
-          <label class="radio-pill">
-            <input type="radio" name="unidade" value="ms">
-            <span>m/s</span>
-          </label>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <section class="panel">
       <div class="panel-header">

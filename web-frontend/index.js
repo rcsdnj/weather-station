@@ -7,17 +7,37 @@ let ultimaLeitura = null;
 let ultimaLeituraEm = null;
 let statsRenderizadas = null;
 
+const GROUPS = {
+  exterior: { title: "Exterior", icon: "🌤️" },
+  interior: { title: "Interior", icon: "🏠" }
+};
+
 // Display details per metric, in display order. `label` is the short name used in
 // the status badge and the history table. The wind unit follows the user's choice.
+// `intervalo_s` is how often the sensor posts: a reading counts as "agora" until
+// the next one is due.
 const METRICS = {
-  vento: { label: "Vento", title: "Velocidade do vento", unit: null, icon: "🌬️" },
-  temperatura: { label: "Temperatura", title: "Temperatura", unit: "°C", icon: "🌡️" },
-  humidade: { label: "Humidade", title: "Humidade", unit: "%", icon: "💧" },
-  pressao: { label: "Pressão", title: "Pressão atmosférica", unit: "hPa", icon: "⏲️" },
-  temperatura_interna: { label: "Temp. interior", title: "Temperatura interior", unit: "°C", icon: "🌡️" },
-  humidade_interna: { label: "Humid. interior", title: "Humidade interior", unit: "%", icon: "💧" }
+  vento: { grupo: "exterior", label: "Vento", title: "Velocidade do vento", unit: null, icon: "🌬️", intervalo_s: 1 },
+  temperatura: { grupo: "exterior", label: "Temperatura", title: "Temperatura", unit: "°C", icon: "🌡️", intervalo_s: 10 },
+  humidade: { grupo: "exterior", label: "Humidade", title: "Humidade", unit: "%", icon: "💧", intervalo_s: 10 },
+  pressao: { grupo: "exterior", label: "Pressão", title: "Pressão atmosférica", unit: "hPa", icon: "⏲️", intervalo_s: 10 },
+  temperatura_interna: { grupo: "interior", label: "Temp. interior", title: "Temperatura", unit: "°C", icon: "🌡️", intervalo_s: 10 },
+  humidade_interna: { grupo: "interior", label: "Humid. interior", title: "Humidade", unit: "%", icon: "💧", intervalo_s: 10 }
 };
 const metricsOrder = Object.keys(METRICS);
+
+// The page polls every second, so even a 1 s sensor can look a few seconds old.
+const AGORA_MINIMO_S = 4;
+
+function atualizadoAgora(metricName, idade) {
+  return idade <= Math.max(METRICS[metricName]?.intervalo_s ?? 0, AGORA_MINIMO_S);
+}
+
+// Heading placed before the first metric of each group, in stats and charts.
+function groupHeading(grupo, tag = "h3") {
+  const group = GROUPS[grupo];
+  return `<${tag} class="section-group-title section-group-${grupo}"><span aria-hidden="true">${group.icon}</span> ${group.title}</${tag}>`;
+}
 const windowsOrder = ["3h", "6h", "12h", "24h"];
 
 function carregarUnidade() {
@@ -110,6 +130,8 @@ function renderStatsCards(data) {
   const container = document.getElementById("stats-cards");
   let html = "";
 
+  let grupoAtual = null;
+
   metricsOrder.forEach(metricName => {
     const metric = data[metricName];
     if (!metric || !metric.estatisticas) {
@@ -117,6 +139,10 @@ function renderStatsCards(data) {
     }
 
     const stats = metric.estatisticas;
+    if (METRICS[metricName].grupo !== grupoAtual) {
+      grupoAtual = METRICS[metricName].grupo;
+      html += groupHeading(grupoAtual);
+    }
 
     html += `
       <article class="stats-card" data-metric="${metricName}">
@@ -178,6 +204,101 @@ function renderStatsCards(data) {
   }
 }
 
+// --- Extra line under each value: derived readings ---------------------------
+
+// Pressure changes smaller than this over 3 h are within normal daily wobble.
+const TENDENCIA_ESTAVEL_HPA = 0.5;
+
+// Current value of a metric, or null if missing or expired.
+function valorAtual(data, metricName) {
+  const metric = data[metricName];
+  const value = parseFloat(metric?.valor);
+  return metric && !metric.expirado && Number.isFinite(value) ? value : null;
+}
+
+// Apparent temperature (Steadman, as used by the Australian Bureau of Meteorology):
+// humidity makes it feel warmer, wind makes it feel colder. Wind in m/s.
+function sensacaoTermica(temp, umid, ventoMs) {
+  const vapor = (umid / 100) * 6.105 * Math.exp((17.27 * temp) / (237.7 + temp));
+  return temp + 0.33 * vapor - 0.7 * ventoMs - 4.0;
+}
+
+// Dew point (Magnus formula): the temperature at which the air would condense.
+function pontoOrvalho(temp, umid) {
+  if (umid <= 0) {
+    return null;
+  }
+  const gamma = Math.log(umid / 100) + (17.62 * temp) / (243.12 + temp);
+  return (243.12 * gamma) / (17.62 - gamma);
+}
+
+// "+1.8", "−0.4" (true minus sign) or "0.0".
+function comSinal(value) {
+  const text = Math.abs(value).toFixed(1);
+  if (text === "0.0") {
+    return text;
+  }
+  return `${value > 0 ? "+" : "−"}${text}`;
+}
+
+function extraHtml(label, value) {
+  return `<span class="extra-label">${label}</span> <strong>${value}</strong>`;
+}
+
+function textoOrvalho(data, tempMetric, humMetric) {
+  const temp = valorAtual(data, tempMetric);
+  const umid = valorAtual(data, humMetric);
+  const orvalho = temp === null || umid === null ? null : pontoOrvalho(temp, umid);
+  return extraHtml("Ponto de orvalho", orvalho === null ? "--" : `${orvalho.toFixed(1)} °C`);
+}
+
+function textoExtra(metricName, data) {
+  switch (metricName) {
+    case "temperatura": {
+      const temp = valorAtual(data, "temperatura");
+      const umid = valorAtual(data, "humidade");
+      const vento = valorAtual(data, "vento");
+      const ok = temp !== null && umid !== null && vento !== null;
+      return extraHtml("Sensação térmica", ok ? `${sensacaoTermica(temp, umid, vento).toFixed(1)} °C` : "--");
+    }
+    case "humidade":
+      return textoOrvalho(data, "temperatura", "humidade");
+    case "humidade_interna":
+      return textoOrvalho(data, "temperatura_interna", "humidade_interna");
+    case "pressao": {
+      const tendencia = data.pressao?.expirado ? null : data.pressao?.tendencia_3h;
+      if (tendencia === null || tendencia === undefined) {
+        return extraHtml("Tendência 3 h", "--");
+      }
+      if (Math.abs(tendencia) < TENDENCIA_ESTAVEL_HPA) {
+        return extraHtml("Tendência 3 h", "→ estável");
+      }
+      return extraHtml("Tendência 3 h", `${tendencia > 0 ? "↗" : "↘"} ${comSinal(tendencia)} hPa`);
+    }
+    case "temperatura_interna": {
+      const interior = valorAtual(data, "temperatura_interna");
+      const exterior = valorAtual(data, "temperatura");
+      const ok = interior !== null && exterior !== null;
+      return extraHtml("Diferença do exterior", ok ? `${comSinal(interior - exterior)} °C` : "--");
+    }
+    default:
+      return null;
+  }
+}
+
+function renderizarExtras(data) {
+  metricsOrder.forEach(metricName => {
+    const element = document.querySelector(`.metric-card[data-metric="${metricName}"] p.metric-extra`);
+    const html = element && textoExtra(metricName, data);
+    // Only touch the DOM when the text changes, like the stats cards.
+    if (html && element.innerHTML !== html) {
+      element.innerHTML = html;
+    }
+  });
+}
+
+// -----------------------------------------------------------------------------
+
 function formatarIdade(segundos) {
   if (segundos < 60) {
     return `${Math.floor(segundos)} s`;
@@ -221,7 +342,7 @@ function renderizarEstado(data) {
     } else if (metric.expirado) {
       setCartao(metricName, true, `Sem leituras há ${formatarIdade(idade)}`);
     } else {
-      setCartao(metricName, false, idade < 5 ? "Atualizado agora" : `Atualizado há ${formatarIdade(idade)}`);
+      setCartao(metricName, false, atualizadoAgora(metricName, idade) ? "Atualizado agora" : `Atualizado há ${formatarIdade(idade)}`);
     }
   });
 
@@ -274,6 +395,7 @@ function renderizarValores(data) {
   });
   document.getElementById("unidade").innerText = getWindUnitLabel();
 
+  renderizarExtras(data);
   renderStatsCards(data);
 }
 
