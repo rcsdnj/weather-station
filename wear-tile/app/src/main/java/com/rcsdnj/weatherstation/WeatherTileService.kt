@@ -29,6 +29,7 @@ import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.TileService
 import androidx.wear.tiles.tile
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -65,26 +66,40 @@ private val fetchLock = Any()
 private var fetchInFlight: Deferred<Boolean>? = null
 private var redrawScheduledFor: Deferred<Boolean>? = null
 
-/** Set when we ask for a redraw ourselves, so that redraw uses the cache. */
-@Volatile
-private var redrawingAfterLateFetch = false
+/** Every tile this app provides, so new data redraws all of them. */
+private val ALL_TILES = listOf(WeatherTileService::class.java, InteriorTileService::class.java)
+
+/** Tiles we asked to redraw ourselves; each uses the cache for that redraw. */
+private val redrawingAfterLateFetch = ConcurrentHashMap.newKeySet<String>()
 
 @Volatile
 private var lastRequestAtMs = 0L
 
-class WeatherTileService : Material3TileService() {
+/**
+ * Exterior tile: wind, temperature, humidity and pressure. It keeps the original
+ * class name, so a tile already added on the watch stays in place.
+ */
+class WeatherTileService : StationTileService(TileKind.EXTERIOR)
+
+/** Interior tile: indoor temperature and humidity, and the difference from outside. */
+class InteriorTileService : StationTileService(TileKind.INTERIOR)
+
+/** Both tiles share one cache and one fetch, so two tiles don't double network use. */
+abstract class StationTileService(private val kind: TileKind) : Material3TileService() {
 
     override suspend fun MaterialScope.tileResponse(requestParams: TileRequest): Tile {
         // The ID of the last tap can stay set on later requests, so this means "the
         // last tap was a refresh", not necessarily "this request came from a tap".
         val tapped = requestParams.currentState.lastClickableId == REFRESH_CLICK_ID
-        logRequest(tapped)
+        logRequest(kind, tapped)
 
-        val repository = StatusRepository(this@WeatherTileService)
-        refreshIfDue(this@WeatherTileService, repository, tapped)
+        val service = this@StationTileService
+        val repository = StatusRepository(service)
+        refreshIfDue(service, service.javaClass.name, repository, tapped)
 
         val cached = repository.cached()
         val content = buildContent(
+            kind,
             cached.status,
             cached.secondsSinceFetch,
             cached.lastFetchFailed,
@@ -92,17 +107,17 @@ class WeatherTileService : Material3TileService() {
         )
 
         return tile(
-            timeline = Timeline.fromLayoutElement(stationLayout(content)),
+            timeline = Timeline.fromLayoutElement(stationLayout(kind, content)),
             freshness = FRESHNESS_INTERVAL,
         )
     }
 }
 
-private fun logRequest(tapped: Boolean) {
+private fun logRequest(kind: TileKind, tapped: Boolean) {
     val now = SystemClock.elapsedRealtime()
     val sinceLast = if (lastRequestAtMs == 0L) "first" else "${(now - lastRequestAtMs) / 1000} s since last"
     lastRequestAtMs = now
-    Log.i(TAG, "tile request ($sinceLast, last tap=${if (tapped) "refresh" else "none"})")
+    Log.i(TAG, "${kind.title} tile request ($sinceLast, last tap=${if (tapped) "refresh" else "none"})")
 }
 
 /**
@@ -111,9 +126,13 @@ private fun logRequest(tapped: Boolean) {
  * for one redraw once the fetch succeeds. That redraw uses the cache, so a slow
  * network can't start a chain of fetches and redraws.
  */
-private suspend fun refreshIfDue(context: Context, repository: StatusRepository, tapped: Boolean) {
-    if (redrawingAfterLateFetch) {
-        redrawingAfterLateFetch = false
+private suspend fun refreshIfDue(
+    context: Context,
+    tileName: String,
+    repository: StatusRepository,
+    tapped: Boolean,
+) {
+    if (redrawingAfterLateFetch.remove(tileName)) {
         Log.i(TAG, "redraw after late fetch: using cache")
         return
     }
@@ -142,9 +161,12 @@ private suspend fun refreshIfDue(context: Context, repository: StatusRepository,
     val appContext = context.applicationContext
     fetchScope.launch {
         if (fetch.await()) {
-            redrawingAfterLateFetch = true
-            Log.i(TAG, "late fetch done: requesting redraw")
-            TileService.getUpdater(appContext).requestUpdate(WeatherTileService::class.java)
+            Log.i(TAG, "late fetch done: requesting redraw of every tile")
+            val updater = TileService.getUpdater(appContext)
+            ALL_TILES.forEach { tile ->
+                redrawingAfterLateFetch.add(tile.name)
+                updater.requestUpdate(tile)
+            }
         }
     }
 }
@@ -164,7 +186,7 @@ private fun footerText(content: TileContent): LayoutString {
     fun ago(value: DynamicInt32, unit: String): DynamicString =
         DynamicString.constant("há ").concat(value.format()).concat(DynamicString.constant(" $unit"))
 
-    val live = DynamicString.onCondition(seconds.lt(5)).use(DynamicString.constant("agora"))
+    val live = DynamicString.onCondition(seconds.lte(NOW_SECONDS.toInt())).use(DynamicString.constant("agora"))
         .elseUse(
             DynamicString.onCondition(seconds.lt(60)).use(ago(seconds, "s"))
                 .elseUse(
@@ -190,17 +212,15 @@ private val refreshOnTap: Clickable =
         .setOnClick(LoadAction.Builder().build())
         .build()
 
-private fun MaterialScope.stationLayout(content: TileContent): LayoutElement =
+private fun MaterialScope.stationLayout(kind: TileKind, content: TileContent): LayoutElement =
     primaryLayout(
-        titleSlot = { text("Estação".layoutString) },
+        titleSlot = { text(kind.title.layoutString) },
         mainSlot = {
-            Column.Builder()
+            val column = Column.Builder()
                 .setWidth(expand())
                 .setHeight(wrap())
-                .addContent(metricRow("Vento", content.wind))
-                .addContent(metricRow("Temp.", content.temperature))
-                .addContent(metricRow("Humid.", content.humidity))
-                .build()
+            content.rows.forEach { row -> column.addContent(metricRow(row.label, row.value)) }
+            column.build()
         },
         bottomSlot = { text(footerText(content), typography = Typography.LABEL_SMALL) },
         onClick = refreshOnTap,

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Estação Meteorológica</string>
-    <string name="tile_description">Vento, temperatura e humidade da estação</string>
+    <string name="tile_exterior_label">Estação · Exterior</string>
+    <string name="tile_exterior_description">Vento, temperatura, humidade e pressão lá fora</string>
+    <string name="tile_interior_label">Estação · Interior</string>
+    <string name="tile_interior_description">Temperatura e humidade dentro de casa</string>
 </resources>
