@@ -1,12 +1,14 @@
 // Outdoor station: AHT20 (temperature, humidity) + BMP280 (pressure) on an ESP32-S3.
+// Set USE_DHT22 below to take temperature and humidity from a DHT22 instead,
+// keeping the BMP280 for pressure.
 //
 // Board: "ESP32S3 Dev Module". For the N16R8 module set Flash Size 16MB,
 // PSRAM "OPI PSRAM" and, to see Serial over the USB port, USB CDC On Boot "Enabled".
-// Libraries: "Adafruit AHTX0" and "Adafruit BMP280" (Library Manager).
+// Libraries: "Adafruit AHTX0", "Adafruit BMP280" and "DHT sensor library" (Library Manager).
 //
 // Onboard RGB LED:
 //   steady green      -> everything working
-//   fast red blinking -> a sensor couldn't be read (check SDA/SCL/power contacts)
+//   fast red blinking -> a sensor couldn't be read (check SDA/SCL/DHT data/power contacts)
 //   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
 
 #include <WiFi.h>
@@ -14,6 +16,7 @@
 #include <Wire.h>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
+#include <DHT.h>
 
 // Wi-Fi credentials live in secrets.h, which git ignores.
 // Copy secrets.example.h to secrets.h and fill it in.
@@ -29,6 +32,12 @@ const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/temperatura";
 const int I2C_SDA = 8;
 const int I2C_SCL = 9;
 
+// Temperature and humidity source: true for a DHT22, false for the AHT20.
+// DHT22 wiring: VCC -> 3V3, GND -> GND, DATA -> GPIO 4, with a 10 kΩ pull-up
+// from DATA to 3V3 (most DHT22 modules on a small PCB already have it).
+const bool USE_DHT22 = true;
+const int DHT_PIN = 4;
+
 // The onboard RGB LED is on GPIO 48 on most ESP32-S3 boards. If yours doesn't
 // light up, try 38 (used on some DevKitC-1 v1.1 boards).
 const uint8_t LED_PIN = RGB_BUILTIN;
@@ -38,13 +47,15 @@ const uint8_t LED_BRIGHTNESS = 40;  // 0-255; full brightness is dazzling
 // services report). Leave at 0 to send the raw pressure at the sensor.
 const float ALTITUDE_M = 0.0;
 
-// The AHT20 heats itself if read more often than every few seconds.
+// The AHT20 heats itself if read more often than every few seconds, and the
+// DHT22 can't be read more often than every 2 s.
 const unsigned long SEND_INTERVAL_MS = 10000;
 const unsigned long WIFI_TIMEOUT_MS = 15000;
 const uint16_t HTTP_TIMEOUT_MS = 5000;
 
 Adafruit_AHTX0 aht;
 Adafruit_BMP280 bmp(&Wire);
+DHT dht(DHT_PIN, DHT22);
 bool ahtReady = false;
 bool bmpReady = false;
 
@@ -116,7 +127,7 @@ void conectarWiFi() {
 // Each sensor is (re)started independently, so a loose wire on one
 // doesn't stop the other, and a sensor that comes back is picked up again.
 void iniciarSensores() {
-  if (!ahtReady) {
+  if (!USE_DHT22 && !ahtReady) {
     ahtReady = aht.begin(&Wire);
     Serial.println(ahtReady ? "AHT20 encontrado." : "AHT20 não encontrado.");
   }
@@ -163,6 +174,23 @@ bool lerAht(float& temp, float& umid) {
   return true;
 }
 
+// Reads the DHT22. It has no bus to restart: a failed read comes back as NaN.
+bool lerDht(float& temp, float& umid) {
+  temp = dht.readTemperature();
+  umid = dht.readHumidity();
+  if (isnan(temp) || isnan(umid)) {
+    Serial.println("DHT22 não respondeu: verifique o fio de dados, o pull-up e a alimentação.");
+    return false;
+  }
+  if (temp < -40 || temp > 80 || umid < 0 || umid > 100) {
+    Serial.printf("DHT22 leitura fora da faixa: %.1f °C, %.1f %%\n", temp, umid);
+    return false;
+  }
+  return true;
+}
+
+const char* nomeSensor() { return USE_DHT22 ? "DHT22" : "AHT20"; }
+
 // Pressure in hPa, or NAN if it couldn't be read.
 float lerPressao() {
   if (!bmpReady) return NAN;
@@ -207,6 +235,7 @@ void setup() {
   xTaskCreate(ledTask, "led", 2048, nullptr, 1, nullptr);
 
   Wire.begin(I2C_SDA, I2C_SCL);
+  if (USE_DHT22) dht.begin();
   iniciarSensores();
 
   WiFi.mode(WIFI_STA);
@@ -227,15 +256,22 @@ void loop() {
   // Read first, so a sensor fault shows on the LED even while Wi-Fi is down.
   iniciarSensores();
   float temp = NAN, umid = NAN;
-  bool ahtOk = ahtReady && lerAht(temp, umid);
+  bool tempOk = USE_DHT22 ? lerDht(temp, umid) : (ahtReady && lerAht(temp, umid));
   float pressao = lerPressao();
-  bool sensoresOk = ahtOk && !isnan(pressao);
+  bool sensoresOk = tempOk && !isnan(pressao);
+
+  // Diagnostic: the BMP280's own thermometer, to compare with the main sensor.
+  if (tempOk && bmpReady) {
+    float bmpTemp = bmp.readTemperature();
+    Serial.printf("Temperatura %s=%.2f °C  BMP280=%.2f °C  diferença=%.2f\n",
+                  nomeSensor(), temp, bmpTemp, temp - bmpTemp);
+  }
 
   if (!sensoresOk) falhasSensor++;
   sensorFault = !sensoresOk;
 
-  // Without the AHT20 there's nothing the server would accept.
-  if (!ahtOk) {
+  // Without temperature and humidity there's nothing the server would accept.
+  if (!tempOk) {
     Serial.printf("Falhas desde o início: sensor=%lu envio=%lu (envios ok=%lu)\n",
                   falhasSensor, falhasEnvio, envios);
     return;
