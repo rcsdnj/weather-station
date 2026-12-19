@@ -35,7 +35,7 @@ const int I2C_SCL = 9;
 // Temperature and humidity source: true for a DHT22, false for the AHT20.
 // DHT22 wiring: VCC -> 3V3, GND -> GND, DATA -> GPIO 4, with a 10 kΩ pull-up
 // from DATA to 3V3 (most DHT22 modules on a small PCB already have it).
-const bool USE_DHT22 = true;
+const bool USE_DHT22 = false;
 const int DHT_PIN = 4;
 
 // The onboard RGB LED is on GPIO 48 on most ESP32-S3 boards. If yours doesn't
