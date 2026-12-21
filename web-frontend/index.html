@@ -2,50 +2,51 @@
 <html lang="pt">
 <head>
   <meta charset="UTF-8">
-  <title>Estação Meteorológica - rcsdnj</title>
+  <title data-i18n="page.title">Weather Station</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="vendor/uPlot.min.css">
   <link rel="stylesheet" href="index.css">
 </head>
 <body>
+  <!-- Texts come from i18n.js: data-i18n names the key. -->
   <div class="container">
     <header class="page-header">
       <div>
-        <h1>Estação Meteorológica</h1>
-        <p class="subtitle">Leituras atuais e resumo das últimas horas</p>
+        <h1 data-i18n="page.heading"></h1>
+        <p class="subtitle" data-i18n="page.subtitle"></p>
       </div>
-      <div class="weather-badge" id="status-badge" role="status">Verificando…</div>
+      <div class="weather-badge" id="status-badge" role="status" data-i18n="badge.checking"></div>
     </header>
 
     <div class="groups">
-      <section class="group group-exterior" aria-labelledby="grupo-exterior">
+      <section class="group group-exterior" aria-labelledby="group-exterior">
         <header class="group-header">
           <span class="group-icon" aria-hidden="true">🌤️</span>
           <div>
-            <h2 id="grupo-exterior">Exterior</h2>
-            <p>Estação meteorológica</p>
+            <h2 id="group-exterior" data-i18n="group.exterior"></h2>
+            <p data-i18n="group.exterior.subtitle"></p>
           </div>
         </header>
         <div class="current-grid">
-          <div class="metric-card" data-metric="vento">
+          <div class="metric-card" data-metric="wind">
             <div class="metric-top">
               <div class="metric-icon" aria-hidden="true">🌬️</div>
-              <div class="metric-label">Velocidade do vento</div>
+              <div class="metric-label" data-i18n="metric.wind.title"></div>
             </div>
             <div class="metric-value-row">
               <span class="metric-value">--</span>
-              <span class="metric-unit" id="unidade">km/h</span>
+              <span class="metric-unit" id="wind-unit">km/h</span>
             </div>
-            <div class="metric-extra unit-toggle" role="radiogroup" aria-label="Unidade do vento">
-              <label><input type="radio" name="unidade" value="kmh" checked><span>km/h</span></label>
-              <label><input type="radio" name="unidade" value="ms"><span>m/s</span></label>
+            <div class="metric-extra unit-toggle" role="radiogroup" data-i18n-label="wind.unit">
+              <label><input type="radio" name="wind-unit" value="kmh" checked><span>km/h</span></label>
+              <label><input type="radio" name="wind-unit" value="ms"><span>m/s</span></label>
             </div>
             <p class="metric-age">&nbsp;</p>
           </div>
-          <div class="metric-card" data-metric="temperatura">
+          <div class="metric-card" data-metric="temperature">
             <div class="metric-top">
               <div class="metric-icon" aria-hidden="true">🌡️</div>
-              <div class="metric-label">Temperatura</div>
+              <div class="metric-label" data-i18n="metric.temperature.title"></div>
             </div>
             <div class="metric-value-row">
               <span class="metric-value">--</span>
@@ -54,10 +55,10 @@
             <p class="metric-extra">&nbsp;</p>
             <p class="metric-age">&nbsp;</p>
           </div>
-          <div class="metric-card" data-metric="humidade">
+          <div class="metric-card" data-metric="humidity">
             <div class="metric-top">
               <div class="metric-icon" aria-hidden="true">💧</div>
-              <div class="metric-label">Humidade</div>
+              <div class="metric-label" data-i18n="metric.humidity.title"></div>
             </div>
             <div class="metric-value-row">
               <span class="metric-value">--</span>
@@ -66,10 +67,10 @@
             <p class="metric-extra">&nbsp;</p>
             <p class="metric-age">&nbsp;</p>
           </div>
-          <div class="metric-card" data-metric="pressao">
+          <div class="metric-card" data-metric="pressure">
             <div class="metric-top">
               <div class="metric-icon" aria-hidden="true">⏲️</div>
-              <div class="metric-label">Pressão atmosférica</div>
+              <div class="metric-label" data-i18n="metric.pressure.title"></div>
             </div>
             <div class="metric-value-row">
               <span class="metric-value">--</span>
@@ -81,19 +82,19 @@
         </div>
       </section>
 
-      <section class="group group-interior" aria-labelledby="grupo-interior">
+      <section class="group group-interior" aria-labelledby="group-interior">
         <header class="group-header">
           <span class="group-icon" aria-hidden="true">🏠</span>
           <div>
-            <h2 id="grupo-interior">Interior</h2>
-            <p>Dentro de casa</p>
+            <h2 id="group-interior" data-i18n="group.interior"></h2>
+            <p data-i18n="group.interior.subtitle"></p>
           </div>
         </header>
         <div class="current-grid">
-          <div class="metric-card" data-metric="temperatura_interna">
+          <div class="metric-card" data-metric="indoor_temperature">
             <div class="metric-top">
               <div class="metric-icon" aria-hidden="true">🌡️</div>
-              <div class="metric-label">Temperatura</div>
+              <div class="metric-label" data-i18n="metric.indoor_temperature.title"></div>
             </div>
             <div class="metric-value-row">
               <span class="metric-value">--</span>
@@ -102,10 +103,10 @@
             <p class="metric-extra">&nbsp;</p>
             <p class="metric-age">&nbsp;</p>
           </div>
-          <div class="metric-card" data-metric="humidade_interna">
+          <div class="metric-card" data-metric="indoor_humidity">
             <div class="metric-top">
               <div class="metric-icon" aria-hidden="true">💧</div>
-              <div class="metric-label">Humidade</div>
+              <div class="metric-label" data-i18n="metric.indoor_humidity.title"></div>
             </div>
             <div class="metric-value-row">
               <span class="metric-value">--</span>
@@ -120,40 +121,40 @@
 
     <section class="panel">
       <div class="panel-header">
-        <h2>Histórico</h2>
-        <p>A linha mostra a média e a faixa sombreada vai do mínimo ao máximo</p>
+        <h2 data-i18n="history.heading"></h2>
+        <p data-i18n="history.subtitle"></p>
       </div>
 
-      <div class="unit-selector history-periods" role="radiogroup" aria-label="Período do histórico">
-        <span class="control-label">Período:</span>
-        <label class="radio-pill"><input type="radio" name="periodo" value="3h"><span>3 h</span></label>
-        <label class="radio-pill"><input type="radio" name="periodo" value="24h" checked><span>24 h</span></label>
-        <label class="radio-pill"><input type="radio" name="periodo" value="7d"><span>7 dias</span></label>
-        <label class="radio-pill"><input type="radio" name="periodo" value="30d"><span>30 dias</span></label>
-        <label class="radio-pill"><input type="radio" name="periodo" value="1y"><span>1 ano</span></label>
+      <div class="unit-selector history-periods" role="radiogroup" data-i18n-label="history.periods">
+        <span class="control-label" data-i18n="history.period"></span>
+        <label class="radio-pill"><input type="radio" name="period" value="3h"><span>3 h</span></label>
+        <label class="radio-pill"><input type="radio" name="period" value="24h" checked><span>24 h</span></label>
+        <label class="radio-pill"><input type="radio" name="period" value="7d"><span data-i18n="history.period.7d"></span></label>
+        <label class="radio-pill"><input type="radio" name="period" value="30d"><span data-i18n="history.period.30d"></span></label>
+        <label class="radio-pill"><input type="radio" name="period" value="1y"><span data-i18n="history.period.1y"></span></label>
       </div>
 
-      <p class="history-note" id="history-note" hidden>Não foi possível atualizar o histórico.</p>
+      <p class="history-note" id="history-note" data-i18n="history.error" hidden></p>
 
-      <!-- One chart per metric, built by historico.js. -->
+      <!-- One chart per metric, built by history.js. -->
       <div class="history-charts" id="history-charts"></div>
 
       <details class="history-table-details" id="history-table-details">
-        <summary>Ver dados em tabela</summary>
+        <summary data-i18n="history.showTable"></summary>
         <div class="history-table-wrapper" id="history-table-wrapper"></div>
       </details>
     </section>
 
     <section class="panel">
       <div class="panel-header">
-        <h2>Resumo meteorológico</h2>
-        <p>Máximos, médias e mínimos por janela de tempo</p>
+        <h2 data-i18n="stats.heading"></h2>
+        <p data-i18n="stats.subtitle"></p>
       </div>
 
       <div class="stats-cards" id="stats-cards">
         <div class="stats-card">
           <div class="stats-card-header">
-            <h3>Carregando...</h3>
+            <h3 data-i18n="stats.loading"></h3>
           </div>
         </div>
       </div>
@@ -161,7 +162,8 @@
   </div>
 
   <script src="vendor/uPlot.iife.min.js"></script>
+  <script src="i18n.js"></script>
   <script src="index.js"></script>
-  <script src="historico.js"></script>
+  <script src="history.js"></script>
 </body>
 </html>

@@ -90,7 +90,7 @@ body {
   border-color: #b5e2c8;
 }
 
-.weather-badge-parcial {
+.weather-badge-partial {
   color: #7a5000;
   background: #fff1cf;
   border-color: #efd28a;
@@ -98,34 +98,34 @@ body {
 }
 
 .weather-badge-offline,
-.weather-badge-sem-conexao {
+.weather-badge-disconnected {
   color: #b42318;
   background: #ffe4e1;
   border-color: #f4b6b0;
 }
 
 /* Accent colours per metric; indoor readings share the outdoor colours. */
-[data-metric="vento"] {
+[data-metric="wind"] {
   --accent: var(--wind);
   --accent-soft: var(--wind-soft);
   --accent-light: #f0bc49;
 }
 
-[data-metric="temperatura"],
-[data-metric="temperatura_interna"] {
+[data-metric="temperature"],
+[data-metric="indoor_temperature"] {
   --accent: var(--temp);
   --accent-soft: var(--temp-soft);
   --accent-light: #f28f82;
 }
 
-[data-metric="humidade"],
-[data-metric="humidade_interna"] {
+[data-metric="humidity"],
+[data-metric="indoor_humidity"] {
   --accent: var(--hum);
   --accent-soft: var(--hum-soft);
   --accent-light: #74b6f0;
 }
 
-[data-metric="pressao"] {
+[data-metric="pressure"] {
   --accent: var(--pres);
   --accent-soft: var(--pres-soft);
   --accent-light: #a68ce0;

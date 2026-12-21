@@ -59,22 +59,22 @@ data class TileContent(
 fun parseStatus(json: String): StationStatus {
     val root = JSONObject(json)
     return StationStatus(
-        wind = root.reading("vento"),
-        temperature = root.reading("temperatura"),
-        humidity = root.reading("humidade"),
+        wind = root.reading("wind"),
+        temperature = root.reading("temperature"),
+        humidity = root.reading("humidity"),
         // Newer metrics are optional, so the tile keeps working with an older server.
-        pressure = root.optionalReading("pressao"),
-        indoorTemperature = root.optionalReading("temperatura_interna"),
-        indoorHumidity = root.optionalReading("humidade_interna"),
+        pressure = root.optionalReading("pressure"),
+        indoorTemperature = root.optionalReading("indoor_temperature"),
+        indoorHumidity = root.optionalReading("indoor_humidity"),
     )
 }
 
 private fun JSONObject.reading(metric: String): MetricReading {
     val entry = getJSONObject(metric)
     return MetricReading(
-        value = if (entry.isNull("valor")) null else entry.getDouble("valor"),
-        ageSeconds = if (entry.isNull("idade_s")) null else entry.getLong("idade_s"),
-        trend3h = if (entry.isNull("tendencia_3h")) null else entry.getDouble("tendencia_3h"),
+        value = if (entry.isNull("value")) null else entry.getDouble("value"),
+        ageSeconds = if (entry.isNull("age_s")) null else entry.getLong("age_s"),
+        trend3h = if (entry.isNull("trend_3h")) null else entry.getDouble("trend_3h"),
     )
 }
 

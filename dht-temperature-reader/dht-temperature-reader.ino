@@ -27,10 +27,10 @@
 #include "wifi_setup.h"
 
 // Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
-const char* SETUP_NETWORK = "Estacao-Interna";
+const char* SETUP_NETWORK = "Station-Indoor";
 
 // Stored apart from the outdoor station (aht20-bmp280-reader).
-const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/interno";
+const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/indoor";
 
 #define DHTPIN D5      // DHT22 data pin
 #define DHTTYPE DHT22
@@ -45,9 +45,9 @@ unsigned long lastSend = 0;
 bool firstSend = true;
 
 // Faults since boot, printed after a fault so you can see whether a wiring fix helped.
-unsigned long falhasSensor = 0;
-unsigned long falhasEnvio = 0;
-unsigned long envios = 0;
+unsigned long sensorFaultCount = 0;
+unsigned long sendFaultCount = 0;
+unsigned long sentCount = 0;
 
 // Read by the LED task. A sensor fault takes priority over a send fault.
 volatile bool sensorFault = false;
@@ -108,24 +108,24 @@ void ledTask(void*) {
 // ---------------------------------------------------------------------------
 
 // Reads the DHT22. Returns false if the reading failed or is impossible.
-bool lerDht(float& temp, float& umid) {
+bool readDht(float& temp, float& humidity) {
   temp = dht.readTemperature();
-  umid = dht.readHumidity();
+  humidity = dht.readHumidity();
 
   // The library returns NaN when the sensor doesn't answer or the checksum fails.
-  if (isnan(temp) || isnan(umid)) {
-    Serial.println("DHT22 não respondeu: verifique os contatos de dados e alimentação.");
+  if (isnan(temp) || isnan(humidity)) {
+    Serial.println("DHT22 did not respond: check the data and power contacts.");
     return false;
   }
-  if (temp < -40 || temp > 80 || umid < 0 || umid > 100) {
-    Serial.printf("DHT22 leitura fora da faixa: %.1f °C, %.1f %%\n", temp, umid);
+  if (temp < -40 || temp > 80 || humidity < 0 || humidity > 100) {
+    Serial.printf("DHT22 reading out of range: %.1f °C, %.1f %%\n", temp, humidity);
     return false;
   }
   return true;
 }
 
 // Returns whether the server accepted the reading.
-bool enviar(const char* payload) {
+bool sendReading(const char* payload) {
   HTTPClient http;
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
   http.setTimeout(HTTP_TIMEOUT_MS);
@@ -136,19 +136,19 @@ bool enviar(const char* payload) {
   int httpCode = http.POST((uint8_t*)payload, strlen(payload));
   bool ok = httpCode == HTTP_CODE_OK;
   if (ok) {
-    Serial.printf("Enviado: %s\n", payload);
+    Serial.printf("Sent: %s\n", payload);
   } else if (httpCode > 0) {
-    Serial.printf("Servidor recusou (%d): %s -> %s\n", httpCode, payload, http.getString().c_str());
+    Serial.printf("Server refused (%d): %s -> %s\n", httpCode, payload, http.getString().c_str());
   } else {
-    Serial.printf("Erro ao enviar POST: %s\n", http.errorToString(httpCode).c_str());
+    Serial.printf("POST failed: %s\n", http.errorToString(httpCode).c_str());
   }
   http.end();
   return ok;
 }
 
-void imprimirFalhas() {
-  Serial.printf("Falhas desde o início: sensor=%lu envio=%lu (envios ok=%lu)\n",
-                falhasSensor, falhasEnvio, envios);
+void printFaults() {
+  Serial.printf("Faults since boot: sensor=%lu send=%lu (sent ok=%lu)\n",
+                sensorFaultCount, sendFaultCount, sentCount);
 }
 
 void setup() {
@@ -165,7 +165,7 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  conectarWiFi(SETUP_NETWORK, sendFault);
+  connectWiFi(SETUP_NETWORK, sendFault);
 }
 
 void loop() {
@@ -179,28 +179,28 @@ void loop() {
   firstSend = false;
 
   // Read first, so a sensor fault shows on the LED even while Wi-Fi is down.
-  float temp, umid;
-  bool lido = lerDht(temp, umid);
-  sensorFault = !lido;
-  if (!lido) {
-    falhasSensor++;
-    imprimirFalhas();
+  float temp, humidity;
+  bool readOk = readDht(temp, humidity);
+  sensorFault = !readOk;
+  if (!readOk) {
+    sensorFaultCount++;
+    printFaults();
     return;
   }
 
   char payload[64];
-  snprintf(payload, sizeof(payload), "{\"temperatura\":%.1f,\"humidade\":%.1f}", temp, umid);
+  snprintf(payload, sizeof(payload), "{\"temperature\":%.1f,\"humidity\":%.1f}", temp, humidity);
 
-  conectarWiFi(SETUP_NETWORK, sendFault);
-  bool enviado = WiFi.status() == WL_CONNECTED && enviar(payload);
-  if (enviado) {
-    envios++;
+  connectWiFi(SETUP_NETWORK, sendFault);
+  bool ok = WiFi.status() == WL_CONNECTED && sendReading(payload);
+  if (ok) {
+    sentCount++;
   } else {
-    falhasEnvio++;
+    sendFaultCount++;
   }
-  sendFault = !enviado;
+  sendFault = !ok;
 
-  if (falhasSensor > 0 || falhasEnvio > 0) {
-    imprimirFalhas();
+  if (sensorFaultCount > 0 || sendFaultCount > 0) {
+    printFaults();
   }
 }

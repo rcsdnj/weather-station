@@ -10,24 +10,34 @@ app.config["DB_PATH"] = os.environ.get(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "weather.db"),
 )
 
-# Outdoor metrics keep their original names, so their history continues.
 METRICS = (
-    "temperatura",
-    "humidade",
-    "vento",
-    "pressao",
-    "temperatura_interna",
-    "humidade_interna",
+    "temperature",
+    "humidity",
+    "wind",
+    "pressure",
+    "indoor_temperature",
+    "indoor_humidity",
 )
+
+# Names used before the API was in English -> current names. init_db() renames
+# stored readings, so their history continues.
+RENAMED_METRICS = {
+    "temperatura": "temperature",
+    "humidade": "humidity",
+    "vento": "wind",
+    "pressao": "pressure",
+    "temperatura_interna": "indoor_temperature",
+    "humidade_interna": "indoor_humidity",
+}
 
 # Plausible (min, max) per metric; anything outside is rejected on ingest.
 LIMITS = {
-    "temperatura": (-40.0, 80.0),          # °C, within the AHT20 and DHT22 ranges
-    "humidade": (0.0, 100.0),              # %
-    "vento": (0.0, 100.0),                 # m/s
-    "pressao": (300.0, 1100.0),            # hPa, the BMP280 range
-    "temperatura_interna": (-40.0, 80.0),  # °C
-    "humidade_interna": (0.0, 100.0),      # %
+    "temperature": (-40.0, 80.0),          # °C, within the AHT20 and DHT22 ranges
+    "humidity": (0.0, 100.0),              # %
+    "wind": (0.0, 100.0),                  # m/s
+    "pressure": (300.0, 1100.0),           # hPa, the BMP280 range
+    "indoor_temperature": (-40.0, 80.0),   # °C
+    "indoor_humidity": (0.0, 100.0),       # %
 }
 
 EXPIRY_SECONDS = 5 * 60
@@ -38,7 +48,7 @@ STATS_WINDOW_HOURS = (3, 6, 12, 24)
 TREND_HOURS = 3
 TREND_AVERAGE_MINUTES = 15
 
-# periodo -> (span in seconds, bucket size in seconds)
+# period -> (span in seconds, bucket size in seconds)
 HISTORY_PERIODS = {
     "3h": (3 * 3600, 60),
     "24h": (24 * 3600, 5 * 60),
@@ -88,8 +98,19 @@ def init_db():
     try:
         connection.execute("PRAGMA journal_mode=WAL")
         connection.executescript(SCHEMA)
+        rename_old_metrics(connection)
     finally:
         connection.close()
+
+
+def rename_old_metrics(connection):
+    """Move readings stored under the old names. Does nothing once they are renamed."""
+    with connection:
+        for table in ("readings", "readings_1m"):
+            for old, new in RENAMED_METRICS.items():
+                connection.execute(
+                    f"UPDATE OR IGNORE {table} SET metric = ? WHERE metric = ?", (new, old)
+                )
 
 
 def get_db():
@@ -174,7 +195,7 @@ def build_stats_for_measure(db, metric, timestamp):
             """,
             (metric, cutoff),
         ).fetchone()
-        stats[f"{hours}h"] = {"max": maximum, "media": average, "min": minimum}
+        stats[f"{hours}h"] = {"max": maximum, "avg": average, "min": minimum}
 
     return stats
 
@@ -200,59 +221,59 @@ def build_trend(db, metric, timestamp):
     return recent - earlier
 
 
-@app.route("/api/temperatura", methods=["POST"])
-def post_temperatura():
+@app.route("/api/outdoor", methods=["POST"])
+def post_outdoor():
     """Outdoor station: temperature and humidity, plus pressure when available."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return "Erro: JSON inválido", 400
+        return "Error: invalid JSON", 400
 
-    temperature = parse_measure(payload, "temperatura", "temperatura")
-    humidity = parse_measure(payload, "humidade", "humidade")
+    temperature = parse_measure(payload, "temperature", "temperature")
+    humidity = parse_measure(payload, "humidity", "humidity")
     if temperature is None or humidity is None:
-        return "Erro: temperatura ou humidade inválida", 400
+        return "Error: invalid temperature or humidity", 400
 
-    measures = {"temperatura": temperature, "humidade": humidity}
+    measures = {"temperature": temperature, "humidity": humidity}
 
     # Pressure is optional, so a missing BMP280 doesn't block the other readings,
     # but a value that is sent must be valid.
-    if "pressao" in payload:
-        pressure = parse_measure(payload, "pressao", "pressao")
+    if "pressure" in payload:
+        pressure = parse_measure(payload, "pressure", "pressure")
         if pressure is None:
-            return "Erro: pressão inválida", 400
-        measures["pressao"] = pressure
+            return "Error: invalid pressure", 400
+        measures["pressure"] = pressure
 
     store_readings(measures)
     return "OK", 200
 
 
-@app.route("/api/interno", methods=["POST"])
-def post_interno():
+@app.route("/api/indoor", methods=["POST"])
+def post_indoor():
     """Indoor sensor: same payload as the outdoor one, stored under separate metrics."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return "Erro: JSON inválido", 400
+        return "Error: invalid JSON", 400
 
-    temperature = parse_measure(payload, "temperatura", "temperatura_interna")
-    humidity = parse_measure(payload, "humidade", "humidade_interna")
+    temperature = parse_measure(payload, "temperature", "indoor_temperature")
+    humidity = parse_measure(payload, "humidity", "indoor_humidity")
     if temperature is None or humidity is None:
-        return "Erro: temperatura ou humidade inválida", 400
+        return "Error: invalid temperature or humidity", 400
 
-    store_readings({"temperatura_interna": temperature, "humidade_interna": humidity})
+    store_readings({"indoor_temperature": temperature, "indoor_humidity": humidity})
     return "OK", 200
 
 
-@app.route("/api/vento", methods=["POST"])
-def post_vento():
+@app.route("/api/wind", methods=["POST"])
+def post_wind():
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return "Erro: JSON inválido", 400
+        return "Error: invalid JSON", 400
 
-    speed = parse_measure(payload, "velocidade", "vento")
+    speed = parse_measure(payload, "speed", "wind")
     if speed is None:
-        return "Erro: velocidade inválida", 400
+        return "Error: invalid speed", 400
 
-    store_readings({"vento": speed})
+    store_readings({"wind": speed})
     return "OK", 200
 
 
@@ -275,23 +296,23 @@ def get_status():
             age_seconds = max(0, (timestamp - latest[1]) // 1000)
 
         result[metric] = {
-            "valor": value,
-            "idade_s": age_seconds,
-            "expirado": age_seconds is None or age_seconds > EXPIRY_SECONDS,
-            "estatisticas": build_stats_for_measure(db, metric, timestamp),
-            "tendencia_3h": build_trend(db, metric, timestamp),
+            "value": value,
+            "age_s": age_seconds,
+            "expired": age_seconds is None or age_seconds > EXPIRY_SECONDS,
+            "stats": build_stats_for_measure(db, metric, timestamp),
+            "trend_3h": build_trend(db, metric, timestamp),
         }
 
     return jsonify(result)
 
 
-@app.route("/api/historico", methods=["GET"])
-def get_historico():
-    periodo = request.args.get("periodo")
-    if periodo not in HISTORY_PERIODS:
-        return "Erro: período inválido", 400
+@app.route("/api/history", methods=["GET"])
+def get_history():
+    period = request.args.get("period")
+    if period not in HISTORY_PERIODS:
+        return "Error: invalid period", 400
 
-    span, bucket = HISTORY_PERIODS[periodo]
+    span, bucket = HISTORY_PERIODS[period]
     now_s = now_ms() // 1000
     start = (now_s - span) // bucket * bucket
     times = list(range(start, now_s // bucket * bucket + bucket, bucket))
@@ -321,9 +342,9 @@ def get_historico():
             if i is not None:
                 averages[i], minimums[i], maximums[i] = average, minimum, maximum
 
-        series[metric] = {"media": averages, "min": minimums, "max": maximums}
+        series[metric] = {"avg": averages, "min": minimums, "max": maximums}
 
-    return jsonify({"periodo": periodo, "intervalo_s": bucket, "t": times, "series": series})
+    return jsonify({"period": period, "interval_s": bucket, "t": times, "series": series})
 
 
 if __name__ == "__main__":

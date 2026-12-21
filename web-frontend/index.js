@@ -1,72 +1,70 @@
-const UNIDADE_STORAGE_KEY = "estacao.unidadeVento";
+const WIND_UNIT_STORAGE_KEY = "station.windUnit";
 const POLL_INTERVAL_MS = 1000;
 const FETCH_TIMEOUT_MS = 5000;
 
-let unidade = carregarUnidade();
-let ultimaLeitura = null;
-let ultimaLeituraEm = null;
-let statsRenderizadas = null;
+let windUnit = loadWindUnit();
+let lastReading = null;
+let lastReadingAt = null;
+let renderedStats = null;
 
 const GROUPS = {
-  exterior: { title: "Exterior", icon: "🌤️" },
-  interior: { title: "Interior", icon: "🏠" }
+  exterior: { icon: "🌤️" },
+  interior: { icon: "🏠" }
 };
 
-// Display details per metric, in display order. `label` is the short name used in
-// the status badge and the history table. The wind unit follows the user's choice.
-// `intervalo_s` is how often the sensor posts: a reading counts as "agora" until
-// the next one is due.
+// Display details per metric, in display order. Names are in i18n.js. The wind unit
+// follows the user's choice. `interval_s` is how often the sensor posts: a reading
+// counts as current until the next one is due.
 const METRICS = {
-  vento: { grupo: "exterior", label: "Vento", title: "Velocidade do vento", unit: null, icon: "🌬️", intervalo_s: 1 },
-  temperatura: { grupo: "exterior", label: "Temperatura", title: "Temperatura", unit: "°C", icon: "🌡️", intervalo_s: 10 },
-  humidade: { grupo: "exterior", label: "Humidade", title: "Humidade", unit: "%", icon: "💧", intervalo_s: 10 },
-  pressao: { grupo: "exterior", label: "Pressão", title: "Pressão atmosférica", unit: "hPa", icon: "⏲️", intervalo_s: 10 },
-  temperatura_interna: { grupo: "interior", label: "Temp. interior", title: "Temperatura", unit: "°C", icon: "🌡️", intervalo_s: 10 },
-  humidade_interna: { grupo: "interior", label: "Humid. interior", title: "Humidade", unit: "%", icon: "💧", intervalo_s: 10 }
+  wind: { group: "exterior", unit: null, icon: "🌬️", interval_s: 1 },
+  temperature: { group: "exterior", unit: "°C", icon: "🌡️", interval_s: 10 },
+  humidity: { group: "exterior", unit: "%", icon: "💧", interval_s: 10 },
+  pressure: { group: "exterior", unit: "hPa", icon: "⏲️", interval_s: 10 },
+  indoor_temperature: { group: "interior", unit: "°C", icon: "🌡️", interval_s: 10 },
+  indoor_humidity: { group: "interior", unit: "%", icon: "💧", interval_s: 10 }
 };
 const metricsOrder = Object.keys(METRICS);
 
 // The page polls every second, so even a 1 s sensor can look a few seconds old.
-const AGORA_MINIMO_S = 4;
+const MIN_CURRENT_S = 4;
 
-function atualizadoAgora(metricName, idade) {
-  return idade <= Math.max(METRICS[metricName]?.intervalo_s ?? 0, AGORA_MINIMO_S);
+function isCurrent(metricName, age) {
+  return age <= Math.max(METRICS[metricName]?.interval_s ?? 0, MIN_CURRENT_S);
 }
 
 // Heading placed before the first metric of each group, in stats and charts.
-function groupHeading(grupo, tag = "h3") {
-  const group = GROUPS[grupo];
-  return `<${tag} class="section-group-title section-group-${grupo}"><span aria-hidden="true">${group.icon}</span> ${group.title}</${tag}>`;
+function groupHeading(group, tag = "h3") {
+  return `<${tag} class="section-group-title section-group-${group}"><span aria-hidden="true">${GROUPS[group].icon}</span> ${t(`group.${group}`)}</${tag}>`;
 }
 const windowsOrder = ["3h", "6h", "12h", "24h"];
 
-function carregarUnidade() {
+function loadWindUnit() {
   try {
-    const salva = localStorage.getItem(UNIDADE_STORAGE_KEY);
-    return salva === "ms" || salva === "kmh" ? salva : "kmh";
+    const saved = localStorage.getItem(WIND_UNIT_STORAGE_KEY);
+    return saved === "ms" || saved === "kmh" ? saved : "kmh";
   } catch (e) {
     return "kmh";
   }
 }
 
-function salvarUnidade() {
+function saveWindUnit() {
   try {
-    localStorage.setItem(UNIDADE_STORAGE_KEY, unidade);
+    localStorage.setItem(WIND_UNIT_STORAGE_KEY, windUnit);
   } catch (e) {
     // Without storage the choice simply lasts until the page reloads.
   }
 }
 
-document.querySelectorAll('input[name="unidade"]').forEach(el => {
-  el.checked = el.value === unidade;
+document.querySelectorAll('input[name="wind-unit"]').forEach(el => {
+  el.checked = el.value === windUnit;
   el.addEventListener("change", e => {
-    unidade = e.target.value;
-    salvarUnidade();
-    document.getElementById("unidade").innerText = getWindUnitLabel();
-    if (ultimaLeitura) {
-      renderizarValores(ultimaLeitura);
+    windUnit = e.target.value;
+    saveWindUnit();
+    document.getElementById("wind-unit").innerText = getWindUnitLabel();
+    if (lastReading) {
+      renderValues(lastReading);
     }
-    document.dispatchEvent(new Event("unidadechange"));
+    document.dispatchEvent(new Event("windunitchange"));
   });
 });
 
@@ -80,15 +78,15 @@ function convertWindValue(value) {
   if (!Number.isFinite(num)) {
     return null;
   }
-  return unidade === "kmh" ? num * 3.6 : num;
+  return windUnit === "kmh" ? num * 3.6 : num;
 }
 
 function getWindUnitLabel() {
-  return unidade === "kmh" ? "km/h" : "m/s";
+  return windUnit === "kmh" ? "km/h" : "m/s";
 }
 
 function formatMetricValue(metricName, value) {
-  if (metricName === "vento") {
+  if (metricName === "wind") {
     const converted = convertWindValue(value);
     return converted !== null ? converted.toFixed(1) : "--";
   }
@@ -96,15 +94,15 @@ function formatMetricValue(metricName, value) {
 }
 
 function getMetricLabel(metricName) {
-  return METRICS[metricName]?.label ?? metricName;
+  return t(`metric.${metricName}.label`);
 }
 
 function getMetricTitle(metricName) {
-  return METRICS[metricName]?.title ?? metricName;
+  return t(`metric.${metricName}.title`);
 }
 
 function getMetricUnit(metricName) {
-  return metricName === "vento" ? getWindUnitLabel() : METRICS[metricName]?.unit ?? "";
+  return metricName === "wind" ? getWindUnitLabel() : METRICS[metricName]?.unit ?? "";
 }
 
 function getMetricIcon(metricName) {
@@ -112,36 +110,25 @@ function getMetricIcon(metricName) {
 }
 
 function getWindowLabel(windowKey) {
-  switch (windowKey) {
-    case "3h":
-      return "Últimas 3h";
-    case "6h":
-      return "Últimas 6h";
-    case "12h":
-      return "Últimas 12h";
-    case "24h":
-      return "Últimas 24h";
-    default:
-      return windowKey;
-  }
+  return t("stats.lastHours", { window: windowKey });
 }
 
 function renderStatsCards(data) {
   const container = document.getElementById("stats-cards");
   let html = "";
 
-  let grupoAtual = null;
+  let currentGroup = null;
 
   metricsOrder.forEach(metricName => {
     const metric = data[metricName];
-    if (!metric || !metric.estatisticas) {
+    if (!metric || !metric.stats) {
       return;
     }
 
-    const stats = metric.estatisticas;
-    if (METRICS[metricName].grupo !== grupoAtual) {
-      grupoAtual = METRICS[metricName].grupo;
-      html += groupHeading(grupoAtual);
+    const stats = metric.stats;
+    if (METRICS[metricName].group !== currentGroup) {
+      currentGroup = METRICS[metricName].group;
+      html += groupHeading(currentGroup);
     }
 
     html += `
@@ -158,10 +145,10 @@ function renderStatsCards(data) {
           <table class="stats-table">
             <thead>
               <tr>
-                <th>Janela</th>
-                <th>Máx</th>
-                <th>Média</th>
-                <th>Mín</th>
+                <th>${t("stats.window")}</th>
+                <th>${t("value.max")}</th>
+                <th>${t("value.avg")}</th>
+                <th>${t("value.min")}</th>
               </tr>
             </thead>
             <tbody>
@@ -174,7 +161,7 @@ function renderStatsCards(data) {
         <tr>
           <td class="window-cell">${getWindowLabel(windowKey)}</td>
           <td><span class="stat-pill stat-pill-max">${formatMetricValue(metricName, windowStats.max)}</span></td>
-          <td><span class="stat-pill stat-pill-avg">${formatMetricValue(metricName, windowStats.media)}</span></td>
+          <td><span class="stat-pill stat-pill-avg">${formatMetricValue(metricName, windowStats.avg)}</span></td>
           <td><span class="stat-pill stat-pill-min">${formatMetricValue(metricName, windowStats.min)}</span></td>
         </tr>
       `;
@@ -191,15 +178,15 @@ function renderStatsCards(data) {
   html = html || `
     <div class="stats-card">
       <div class="stats-card-header">
-        <h3>Sem dados disponíveis</h3>
+        <h3>${t("stats.empty")}</h3>
       </div>
     </div>
   `;
 
   // Compare the rendered text, not the raw numbers: averages shift in their far
   // decimals on every reading, but the one decimal shown rarely changes.
-  if (html !== statsRenderizadas) {
-    statsRenderizadas = html;
+  if (html !== renderedStats) {
+    renderedStats = html;
     container.innerHTML = html;
   }
 }
@@ -207,33 +194,33 @@ function renderStatsCards(data) {
 // --- Extra line under each value: derived readings ---------------------------
 
 // Pressure changes smaller than this over 3 h are within normal daily wobble.
-const TENDENCIA_ESTAVEL_HPA = 0.5;
+const STABLE_TREND_HPA = 0.5;
 
 // Current value of a metric, or null if missing or expired.
-function valorAtual(data, metricName) {
+function currentValue(data, metricName) {
   const metric = data[metricName];
-  const value = parseFloat(metric?.valor);
-  return metric && !metric.expirado && Number.isFinite(value) ? value : null;
+  const value = parseFloat(metric?.value);
+  return metric && !metric.expired && Number.isFinite(value) ? value : null;
 }
 
 // Apparent temperature (Steadman, as used by the Australian Bureau of Meteorology):
 // humidity makes it feel warmer, wind makes it feel colder. Wind in m/s.
-function sensacaoTermica(temp, umid, ventoMs) {
-  const vapor = (umid / 100) * 6.105 * Math.exp((17.27 * temp) / (237.7 + temp));
-  return temp + 0.33 * vapor - 0.7 * ventoMs - 4.0;
+function feelsLike(temp, humidity, windMs) {
+  const vapor = (humidity / 100) * 6.105 * Math.exp((17.27 * temp) / (237.7 + temp));
+  return temp + 0.33 * vapor - 0.7 * windMs - 4.0;
 }
 
 // Dew point (Magnus formula): the temperature at which the air would condense.
-function pontoOrvalho(temp, umid) {
-  if (umid <= 0) {
+function dewPoint(temp, humidity) {
+  if (humidity <= 0) {
     return null;
   }
-  const gamma = Math.log(umid / 100) + (17.62 * temp) / (243.12 + temp);
+  const gamma = Math.log(humidity / 100) + (17.62 * temp) / (243.12 + temp);
   return (243.12 * gamma) / (17.62 - gamma);
 }
 
 // "+1.8", "−0.4" (true minus sign) or "0.0".
-function comSinal(value) {
+function withSign(value) {
   const text = Math.abs(value).toFixed(1);
   if (text === "0.0") {
     return text;
@@ -245,51 +232,51 @@ function extraHtml(label, value) {
   return `<span class="extra-label">${label}</span> <strong>${value}</strong>`;
 }
 
-function textoOrvalho(data, tempMetric, humMetric) {
-  const temp = valorAtual(data, tempMetric);
-  const umid = valorAtual(data, humMetric);
-  const orvalho = temp === null || umid === null ? null : pontoOrvalho(temp, umid);
-  return extraHtml("Ponto de orvalho", orvalho === null ? "--" : `${orvalho.toFixed(1)} °C`);
+function dewPointHtml(data, tempMetric, humMetric) {
+  const temp = currentValue(data, tempMetric);
+  const humidity = currentValue(data, humMetric);
+  const point = temp === null || humidity === null ? null : dewPoint(temp, humidity);
+  return extraHtml(t("extra.dewPoint"), point === null ? "--" : `${point.toFixed(1)} °C`);
 }
 
-function textoExtra(metricName, data) {
+function extraLineHtml(metricName, data) {
   switch (metricName) {
-    case "temperatura": {
-      const temp = valorAtual(data, "temperatura");
-      const umid = valorAtual(data, "humidade");
-      const vento = valorAtual(data, "vento");
-      const ok = temp !== null && umid !== null && vento !== null;
-      return extraHtml("Sensação térmica", ok ? `${sensacaoTermica(temp, umid, vento).toFixed(1)} °C` : "--");
+    case "temperature": {
+      const temp = currentValue(data, "temperature");
+      const humidity = currentValue(data, "humidity");
+      const wind = currentValue(data, "wind");
+      const ok = temp !== null && humidity !== null && wind !== null;
+      return extraHtml(t("extra.feelsLike"), ok ? `${feelsLike(temp, humidity, wind).toFixed(1)} °C` : "--");
     }
-    case "humidade":
-      return textoOrvalho(data, "temperatura", "humidade");
-    case "humidade_interna":
-      return textoOrvalho(data, "temperatura_interna", "humidade_interna");
-    case "pressao": {
-      const tendencia = data.pressao?.expirado ? null : data.pressao?.tendencia_3h;
-      if (tendencia === null || tendencia === undefined) {
-        return extraHtml("Tendência 3 h", "--");
+    case "humidity":
+      return dewPointHtml(data, "temperature", "humidity");
+    case "indoor_humidity":
+      return dewPointHtml(data, "indoor_temperature", "indoor_humidity");
+    case "pressure": {
+      const trend = data.pressure?.expired ? null : data.pressure?.trend_3h;
+      if (trend === null || trend === undefined) {
+        return extraHtml(t("extra.trend"), "--");
       }
-      if (Math.abs(tendencia) < TENDENCIA_ESTAVEL_HPA) {
-        return extraHtml("Tendência 3 h", "→ estável");
+      if (Math.abs(trend) < STABLE_TREND_HPA) {
+        return extraHtml(t("extra.trend"), `→ ${t("extra.trend.stable")}`);
       }
-      return extraHtml("Tendência 3 h", `${tendencia > 0 ? "↗" : "↘"} ${comSinal(tendencia)} hPa`);
+      return extraHtml(t("extra.trend"), `${trend > 0 ? "↗" : "↘"} ${withSign(trend)} hPa`);
     }
-    case "temperatura_interna": {
-      const interior = valorAtual(data, "temperatura_interna");
-      const exterior = valorAtual(data, "temperatura");
-      const ok = interior !== null && exterior !== null;
-      return extraHtml("Diferença do exterior", ok ? `${comSinal(interior - exterior)} °C` : "--");
+    case "indoor_temperature": {
+      const indoor = currentValue(data, "indoor_temperature");
+      const outdoor = currentValue(data, "temperature");
+      const ok = indoor !== null && outdoor !== null;
+      return extraHtml(t("extra.difference"), ok ? `${withSign(indoor - outdoor)} °C` : "--");
     }
     default:
       return null;
   }
 }
 
-function renderizarExtras(data) {
+function renderExtras(data) {
   metricsOrder.forEach(metricName => {
     const element = document.querySelector(`.metric-card[data-metric="${metricName}"] p.metric-extra`);
-    const html = element && textoExtra(metricName, data);
+    const html = element && extraLineHtml(metricName, data);
     // Only touch the DOM when the text changes, like the stats cards.
     if (html && element.innerHTML !== html) {
       element.innerHTML = html;
@@ -299,71 +286,71 @@ function renderizarExtras(data) {
 
 // -----------------------------------------------------------------------------
 
-function formatarIdade(segundos) {
-  if (segundos < 60) {
-    return `${Math.floor(segundos)} s`;
+function formatAge(seconds) {
+  if (seconds < 60) {
+    return `${Math.floor(seconds)} s`;
   }
-  if (segundos < 3600) {
-    return `${Math.floor(segundos / 60)} min`;
+  if (seconds < 3600) {
+    return `${Math.floor(seconds / 60)} min`;
   }
-  if (segundos < 86400) {
-    return `${Math.floor(segundos / 3600)} h`;
+  if (seconds < 86400) {
+    return `${Math.floor(seconds / 3600)} h`;
   }
-  return `${Math.floor(segundos / 86400)} d`;
+  return `${Math.floor(seconds / 86400)} d`;
 }
 
-function setBadge(estado, texto) {
+function setBadge(state, text) {
   const badge = document.getElementById("status-badge");
-  const className = `weather-badge weather-badge-${estado}`;
+  const className = `weather-badge weather-badge-${state}`;
   if (badge.className !== className) {
     badge.className = className;
   }
   // Only touch the text when it changes, so screen readers announce real changes.
-  if (badge.textContent !== texto) {
-    badge.textContent = texto;
+  if (badge.textContent !== text) {
+    badge.textContent = text;
   }
 }
 
-function setCartao(metricName, stale, texto) {
+function setCard(metricName, stale, text) {
   const card = document.querySelector(`.metric-card[data-metric="${metricName}"]`);
   card.classList.toggle("is-stale", stale);
-  card.querySelector(".metric-age").textContent = texto;
+  card.querySelector(".metric-age").textContent = text;
 }
 
-function renderizarEstado(data) {
-  const expirados = metricsOrder.filter(metricName => data[metricName]?.expirado);
+function renderState(data) {
+  const expired = metricsOrder.filter(metricName => data[metricName]?.expired);
 
   metricsOrder.forEach(metricName => {
     const metric = data[metricName];
-    const idade = metric?.idade_s;
+    const age = metric?.age_s;
 
-    if (idade === null || idade === undefined) {
-      setCartao(metricName, true, "Sem dados");
-    } else if (metric.expirado) {
-      setCartao(metricName, true, `Sem leituras há ${formatarIdade(idade)}`);
+    if (age === null || age === undefined) {
+      setCard(metricName, true, t("age.none"));
+    } else if (metric.expired) {
+      setCard(metricName, true, t("age.expired", { age: formatAge(age) }));
     } else {
-      setCartao(metricName, false, atualizadoAgora(metricName, idade) ? "Atualizado agora" : `Atualizado há ${formatarIdade(idade)}`);
+      setCard(metricName, false, isCurrent(metricName, age) ? t("age.now") : t("age.updated", { age: formatAge(age) }));
     }
   });
 
-  if (expirados.length === 0) {
-    setBadge("ok", "● Estação online");
-  } else if (expirados.length === metricsOrder.length) {
-    setBadge("offline", "✕ Estação offline");
+  if (expired.length === 0) {
+    setBadge("ok", `● ${t("badge.online")}`);
+  } else if (expired.length === metricsOrder.length) {
+    setBadge("offline", `✕ ${t("badge.offline")}`);
   } else {
-    setBadge("parcial", `⚠ Sem dados: ${expirados.map(getMetricLabel).join(", ")}`);
+    setBadge("partial", `⚠ ${t("badge.partial", { metrics: expired.map(getMetricLabel).join(", ") })}`);
   }
 }
 
-function mostrarSemConexao() {
-  setBadge("sem-conexao", "✕ Sem conexão com o servidor");
+function showDisconnected() {
+  setBadge("disconnected", `✕ ${t("badge.disconnected")}`);
 
-  if (!ultimaLeitura) {
-    metricsOrder.forEach(metricName => setCartao(metricName, true, "Sem conexão"));
+  if (!lastReading) {
+    metricsOrder.forEach(metricName => setCard(metricName, true, t("age.disconnected")));
     document.getElementById("stats-cards").innerHTML = `
       <div class="stats-card">
         <div class="stats-card-header">
-          <h3>Erro ao carregar dados</h3>
+          <h3>${t("stats.error")}</h3>
         </div>
       </div>
     `;
@@ -371,31 +358,31 @@ function mostrarSemConexao() {
   }
 
   // Keep the last readings on screen, marked as stale, and keep their age counting.
-  const decorridos = (performance.now() - ultimaLeituraEm) / 1000;
+  const elapsed = (performance.now() - lastReadingAt) / 1000;
   metricsOrder.forEach(metricName => {
-    const idade = ultimaLeitura[metricName]?.idade_s;
-    const texto = idade === null || idade === undefined
-      ? "Sem conexão"
-      : `Sem conexão · última leitura há ${formatarIdade(idade + decorridos)}`;
-    setCartao(metricName, true, texto);
+    const age = lastReading[metricName]?.age_s;
+    const text = age === null || age === undefined
+      ? t("age.disconnected")
+      : t("age.disconnectedSince", { age: formatAge(age + elapsed) });
+    setCard(metricName, true, text);
   });
 }
 
-function atualizarValores(data) {
-  ultimaLeitura = data;
-  ultimaLeituraEm = performance.now();
-  renderizarValores(data);
-  renderizarEstado(data);
+function updateReadings(data) {
+  lastReading = data;
+  lastReadingAt = performance.now();
+  renderValues(data);
+  renderState(data);
 }
 
-function renderizarValores(data) {
+function renderValues(data) {
   metricsOrder.forEach(metricName => {
     const card = document.querySelector(`.metric-card[data-metric="${metricName}"]`);
-    card.querySelector(".metric-value").innerText = formatMetricValue(metricName, data[metricName]?.valor);
+    card.querySelector(".metric-value").innerText = formatMetricValue(metricName, data[metricName]?.value);
   });
-  document.getElementById("unidade").innerText = getWindUnitLabel();
+  document.getElementById("wind-unit").innerText = getWindUnitLabel();
 
-  renderizarExtras(data);
+  renderExtras(data);
   renderStatsCards(data);
 }
 
@@ -407,14 +394,14 @@ function fetchData() {
       }
       return resp.json();
     })
-    .then(atualizarValores)
+    .then(updateReadings)
     .catch(e => {
-      console.log("erro: " + e);
-      mostrarSemConexao();
+      console.log("Status request failed: " + e);
+      showDisconnected();
     })
     // Waiting for each response means slow requests can't pile up.
     .finally(() => setTimeout(fetchData, POLL_INTERVAL_MS));
 }
 
-document.getElementById("unidade").innerText = getWindUnitLabel();
+document.getElementById("wind-unit").innerText = getWindUnitLabel();
 fetchData();

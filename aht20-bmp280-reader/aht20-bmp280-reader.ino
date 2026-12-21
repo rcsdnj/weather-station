@@ -31,9 +31,9 @@
 #include "wifi_setup.h"
 
 // Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
-const char* SETUP_NETWORK = "Estacao-Externa";
+const char* SETUP_NETWORK = "Station-Outdoor";
 
-const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/temperatura";
+const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/outdoor";
 
 // I2C pins. 8/9 are the ESP32-S3 defaults; avoid GPIO 35-37 (used by the OPI PSRAM).
 const int I2C_SDA = 8;
@@ -69,9 +69,9 @@ unsigned long lastSend = 0;
 bool firstSend = true;
 
 // Faults since boot, printed with every reading so you can see whether a wiring fix helped.
-unsigned long falhasSensor = 0;
-unsigned long falhasEnvio = 0;
-unsigned long envios = 0;
+unsigned long sensorFaultCount = 0;
+unsigned long sendFaultCount = 0;
+unsigned long sentCount = 0;
 
 // Read by the LED task. A sensor fault takes priority over a send fault.
 volatile bool sensorFault = false;
@@ -131,10 +131,10 @@ void ledTask(void*) {
 
 // Each sensor is (re)started independently, so a loose wire on one
 // doesn't stop the other, and a sensor that comes back is picked up again.
-void iniciarSensores() {
+void startSensors() {
   if (!USE_DHT22 && !ahtReady) {
     ahtReady = aht.begin(&Wire);
-    Serial.println(ahtReady ? "AHT20 encontrado." : "AHT20 não encontrado.");
+    Serial.println(ahtReady ? "AHT20 found." : "AHT20 not found.");
   }
 
   if (!bmpReady) {
@@ -148,31 +148,31 @@ void iniciarSensores() {
                       Adafruit_BMP280::FILTER_OFF,
                       Adafruit_BMP280::STANDBY_MS_1);
     }
-    Serial.println(bmpReady ? "BMP280 encontrado." : "BMP280 não encontrado.");
+    Serial.println(bmpReady ? "BMP280 found." : "BMP280 not found.");
   }
 }
 
 // Reads the AHT20. Returns false, and restarts the sensor next time, if the
 // reading is impossible.
-bool lerAht(float& temp, float& umid) {
+bool readAht(float& temp, float& humidity) {
   sensors_event_t humidityEvent, tempEvent;
   if (!aht.getEvent(&humidityEvent, &tempEvent)) {
-    Serial.println("AHT20 não respondeu (I2C).");
+    Serial.println("AHT20 did not respond (I2C).");
     ahtReady = false;
     return false;
   }
   temp = tempEvent.temperature;
-  umid = humidityEvent.relative_humidity;
+  humidity = humidityEvent.relative_humidity;
 
   // All-zero bytes from the sensor decode as exactly -50 °C and 0 %: the data
   // never arrived, usually because of a bad contact on SDA, SCL or power.
-  if (temp <= -49.9 && umid <= 0.1) {
-    Serial.println("AHT20 leitura inválida (I2C): bytes zerados, verifique os contatos.");
+  if (temp <= -49.9 && humidity <= 0.1) {
+    Serial.println("AHT20 invalid reading (I2C): all-zero bytes, check the contacts.");
     ahtReady = false;
     return false;
   }
-  if (isnan(temp) || isnan(umid) || temp < -40 || temp > 85 || umid < 0 || umid > 100) {
-    Serial.printf("AHT20 leitura fora da faixa: %.1f °C, %.1f %%\n", temp, umid);
+  if (isnan(temp) || isnan(humidity) || temp < -40 || temp > 85 || humidity < 0 || humidity > 100) {
+    Serial.printf("AHT20 reading out of range: %.1f °C, %.1f %%\n", temp, humidity);
     ahtReady = false;
     return false;
   }
@@ -180,34 +180,34 @@ bool lerAht(float& temp, float& umid) {
 }
 
 // Reads the DHT22. It has no bus to restart: a failed read comes back as NaN.
-bool lerDht(float& temp, float& umid) {
+bool readDht(float& temp, float& humidity) {
   temp = dht.readTemperature();
-  umid = dht.readHumidity();
-  if (isnan(temp) || isnan(umid)) {
-    Serial.println("DHT22 não respondeu: verifique o fio de dados, o pull-up e a alimentação.");
+  humidity = dht.readHumidity();
+  if (isnan(temp) || isnan(humidity)) {
+    Serial.println("DHT22 did not respond: check the data wire, the pull-up and the power.");
     return false;
   }
-  if (temp < -40 || temp > 80 || umid < 0 || umid > 100) {
-    Serial.printf("DHT22 leitura fora da faixa: %.1f °C, %.1f %%\n", temp, umid);
+  if (temp < -40 || temp > 80 || humidity < 0 || humidity > 100) {
+    Serial.printf("DHT22 reading out of range: %.1f °C, %.1f %%\n", temp, humidity);
     return false;
   }
   return true;
 }
 
-const char* nomeSensor() { return USE_DHT22 ? "DHT22" : "AHT20"; }
+const char* sensorName() { return USE_DHT22 ? "DHT22" : "AHT20"; }
 
 // Pressure in hPa, or NAN if it couldn't be read.
-float lerPressao() {
+float readPressure() {
   if (!bmpReady) return NAN;
   if (!bmp.takeForcedMeasurement()) {
-    Serial.println("BMP280 não respondeu (I2C).");
+    Serial.println("BMP280 did not respond (I2C).");
     bmpReady = false;
     return NAN;
   }
 
   float hPa = bmp.readPressure() / 100.0;
   if (isnan(hPa) || hPa < 300 || hPa > 1100) {
-    Serial.printf("BMP280 leitura fora da faixa: %.1f hPa\n", hPa);
+    Serial.printf("BMP280 reading out of range: %.1f hPa\n", hPa);
     bmpReady = false;
     return NAN;
   }
@@ -215,7 +215,7 @@ float lerPressao() {
 }
 
 // Returns whether the server accepted the reading.
-bool enviar(const char* payload) {
+bool sendReading(const char* payload) {
   HTTPClient http;
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
   http.setTimeout(HTTP_TIMEOUT_MS);
@@ -226,11 +226,11 @@ bool enviar(const char* payload) {
   int httpCode = http.POST((uint8_t*)payload, strlen(payload));
   bool ok = httpCode == HTTP_CODE_OK;
   if (ok) {
-    Serial.printf("Enviado: %s\n", payload);
+    Serial.printf("Sent: %s\n", payload);
   } else if (httpCode > 0) {
-    Serial.printf("Servidor recusou (%d): %s -> %s\n", httpCode, payload, http.getString().c_str());
+    Serial.printf("Server refused (%d): %s -> %s\n", httpCode, payload, http.getString().c_str());
   } else {
-    Serial.printf("Erro ao enviar POST: %s\n", http.errorToString(httpCode).c_str());
+    Serial.printf("POST failed: %s\n", http.errorToString(httpCode).c_str());
   }
   http.end();
   return ok;
@@ -242,11 +242,11 @@ void setup() {
 
   Wire.begin(I2C_SDA, I2C_SCL);
   if (USE_DHT22) dht.begin();
-  iniciarSensores();
+  startSensors();
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  conectarWiFi(SETUP_NETWORK, sendFault);
+  connectWiFi(SETUP_NETWORK, sendFault);
 }
 
 void loop() {
@@ -260,50 +260,50 @@ void loop() {
   firstSend = false;
 
   // Read first, so a sensor fault shows on the LED even while Wi-Fi is down.
-  iniciarSensores();
-  float temp = NAN, umid = NAN;
-  bool tempOk = USE_DHT22 ? lerDht(temp, umid) : (ahtReady && lerAht(temp, umid));
-  float pressao = lerPressao();
-  bool sensoresOk = tempOk && !isnan(pressao);
+  startSensors();
+  float temp = NAN, humidity = NAN;
+  bool tempOk = USE_DHT22 ? readDht(temp, humidity) : (ahtReady && readAht(temp, humidity));
+  float pressure = readPressure();
+  bool sensorsOk = tempOk && !isnan(pressure);
 
   // Diagnostic: the BMP280's own thermometer, to compare with the main sensor.
   if (tempOk && bmpReady) {
     float bmpTemp = bmp.readTemperature();
-    Serial.printf("Temperatura %s=%.2f °C  BMP280=%.2f °C  diferença=%.2f\n",
-                  nomeSensor(), temp, bmpTemp, temp - bmpTemp);
+    Serial.printf("Temperature %s=%.2f °C  BMP280=%.2f °C  difference=%.2f\n",
+                  sensorName(), temp, bmpTemp, temp - bmpTemp);
   }
 
-  if (!sensoresOk) falhasSensor++;
-  sensorFault = !sensoresOk;
+  if (!sensorsOk) sensorFaultCount++;
+  sensorFault = !sensorsOk;
 
   // Without temperature and humidity there's nothing the server would accept.
   if (!tempOk) {
-    Serial.printf("Falhas desde o início: sensor=%lu envio=%lu (envios ok=%lu)\n",
-                  falhasSensor, falhasEnvio, envios);
+    Serial.printf("Faults since boot: sensor=%lu send=%lu (sent ok=%lu)\n",
+                  sensorFaultCount, sendFaultCount, sentCount);
     return;
   }
 
   // Pressure is optional, so a BMP280 fault still lets temperature and humidity through.
   char payload[96];
-  if (isnan(pressao)) {
+  if (isnan(pressure)) {
     snprintf(payload, sizeof(payload),
-             "{\"temperatura\":%.1f,\"humidade\":%.1f}", temp, umid);
+             "{\"temperature\":%.1f,\"humidity\":%.1f}", temp, humidity);
   } else {
     snprintf(payload, sizeof(payload),
-             "{\"temperatura\":%.1f,\"humidade\":%.1f,\"pressao\":%.1f}", temp, umid, pressao);
+             "{\"temperature\":%.1f,\"humidity\":%.1f,\"pressure\":%.1f}", temp, humidity, pressure);
   }
 
-  conectarWiFi(SETUP_NETWORK, sendFault);
-  bool enviado = WiFi.status() == WL_CONNECTED && enviar(payload);
-  if (enviado) {
-    envios++;
+  connectWiFi(SETUP_NETWORK, sendFault);
+  bool ok = WiFi.status() == WL_CONNECTED && sendReading(payload);
+  if (ok) {
+    sentCount++;
   } else {
-    falhasEnvio++;
+    sendFaultCount++;
   }
-  sendFault = !enviado;
+  sendFault = !ok;
 
-  if (falhasSensor > 0 || falhasEnvio > 0) {
-    Serial.printf("Falhas desde o início: sensor=%lu envio=%lu (envios ok=%lu)\n",
-                  falhasSensor, falhasEnvio, envios);
+  if (sensorFaultCount > 0 || sendFaultCount > 0) {
+    Serial.printf("Faults since boot: sensor=%lu send=%lu (sent ok=%lu)\n",
+                  sensorFaultCount, sendFaultCount, sentCount);
   }
 }

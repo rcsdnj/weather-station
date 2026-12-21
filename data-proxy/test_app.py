@@ -29,12 +29,12 @@ class ProxyTestCase(unittest.TestCase):
 
     def post_temp(self, temperature=20.0, humidity=50.0):
         response = self.client.post(
-            "/api/temperatura", json={"temperatura": temperature, "humidade": humidity}
+            "/api/outdoor", json={"temperature": temperature, "humidity": humidity}
         )
         self.assertEqual(response.status_code, 200)
 
     def post_wind(self, speed=5.0):
-        response = self.client.post("/api/vento", json={"velocidade": speed})
+        response = self.client.post("/api/wind", json={"speed": speed})
         self.assertEqual(response.status_code, 200)
 
     def status(self):
@@ -54,44 +54,44 @@ class StatusTests(ProxyTestCase):
     def test_empty_database_reports_all_metrics_without_data(self):
         data = self.status()
         for metric in app_module.METRICS:
-            self.assertIsNone(data[metric]["valor"])
-            self.assertIsNone(data[metric]["idade_s"])
-            self.assertTrue(data[metric]["expirado"])
+            self.assertIsNone(data[metric]["value"])
+            self.assertIsNone(data[metric]["age_s"])
+            self.assertTrue(data[metric]["expired"])
             self.assertEqual(
-                data[metric]["estatisticas"]["3h"], {"max": None, "media": None, "min": None}
+                data[metric]["stats"]["3h"], {"max": None, "avg": None, "min": None}
             )
 
     def test_temperature_only_does_not_leak_into_wind(self):
         self.post_temp(21.0, 60.0)
         data = self.status()
-        self.assertEqual(data["temperatura"]["valor"], 21.0)
-        self.assertEqual(data["humidade"]["valor"], 60.0)
-        self.assertIsNone(data["vento"]["valor"])
-        self.assertTrue(data["vento"]["expirado"])
+        self.assertEqual(data["temperature"]["value"], 21.0)
+        self.assertEqual(data["humidity"]["value"], 60.0)
+        self.assertIsNone(data["wind"]["value"])
+        self.assertTrue(data["wind"]["expired"])
 
     def test_wind_only_does_not_fail_or_leak(self):
         self.post_wind(7.5)
         data = self.status()
-        self.assertEqual(data["vento"]["valor"], 7.5)
-        self.assertIsNone(data["temperatura"]["valor"])
-        self.assertIsNone(data["humidade"]["valor"])
+        self.assertEqual(data["wind"]["value"], 7.5)
+        self.assertIsNone(data["temperature"]["value"])
+        self.assertIsNone(data["humidity"]["value"])
 
     def test_age_and_expiry(self):
         self.post_wind()
         self.now += 12_000
-        self.assertEqual(self.status()["vento"]["idade_s"], 12)
-        self.assertFalse(self.status()["vento"]["expirado"])
+        self.assertEqual(self.status()["wind"]["age_s"], 12)
+        self.assertFalse(self.status()["wind"]["expired"])
 
         self.now = T0_MS + 300_000
-        self.assertFalse(self.status()["vento"]["expirado"])
+        self.assertFalse(self.status()["wind"]["expired"])
         self.now = T0_MS + 301_000
-        self.assertTrue(self.status()["vento"]["expirado"])
+        self.assertTrue(self.status()["wind"]["expired"])
 
     def test_latest_value_is_most_recent(self):
         self.post_wind(1.0)
         self.now += 1000
         self.post_wind(2.0)
-        self.assertEqual(self.status()["vento"]["valor"], 2.0)
+        self.assertEqual(self.status()["wind"]["value"], 2.0)
 
     def test_window_stats_are_weighted_across_minutes(self):
         self.post_wind(1.0)
@@ -100,20 +100,20 @@ class StatusTests(ProxyTestCase):
         self.now += MINUTE_MS
         self.post_wind(9.0)
 
-        stats = self.status()["vento"]["estatisticas"]["3h"]
+        stats = self.status()["wind"]["stats"]["3h"]
         self.assertEqual(stats["max"], 9.0)
         self.assertEqual(stats["min"], 1.0)
-        self.assertEqual(stats["media"], 4.0)
+        self.assertEqual(stats["avg"], 4.0)
 
     def test_windows_exclude_older_data(self):
         self.post_wind(10.0)
         self.now += 4 * HOUR_MS
         self.post_wind(2.0)
 
-        stats = self.status()["vento"]["estatisticas"]
+        stats = self.status()["wind"]["stats"]
         self.assertEqual(stats["3h"]["max"], 2.0)
         self.assertEqual(stats["6h"]["max"], 10.0)
-        self.assertEqual(stats["6h"]["media"], 6.0)
+        self.assertEqual(stats["6h"]["avg"], 6.0)
         self.assertEqual(stats["24h"]["min"], 2.0)
 
 
@@ -128,41 +128,41 @@ class ValidationTests(ProxyTestCase):
         readings_before = self.count("readings")
 
         for bad in ('"abc"', "null", "NaN", "Infinity", "-Infinity", "true", "[1]", "{}", "1e999"):
-            self.assert_rejected("/api/vento", '{"velocidade": %s}' % bad)
-            self.assert_rejected("/api/temperatura", '{"temperatura": %s, "humidade": 50}' % bad)
-            self.assert_rejected("/api/temperatura", '{"temperatura": 20, "humidade": %s}' % bad)
+            self.assert_rejected("/api/wind", '{"speed": %s}' % bad)
+            self.assert_rejected("/api/outdoor", '{"temperature": %s, "humidity": 50}' % bad)
+            self.assert_rejected("/api/outdoor", '{"temperature": 20, "humidity": %s}' % bad)
 
         for bad in ("not json", "[]", "[1, 2]", '"text"', "3", ""):
-            self.assert_rejected("/api/vento", bad)
-            self.assert_rejected("/api/temperatura", bad)
+            self.assert_rejected("/api/wind", bad)
+            self.assert_rejected("/api/outdoor", bad)
 
         self.assertEqual(self.count("readings"), readings_before)
-        self.assertEqual(self.status()["vento"]["valor"], 3.0)
+        self.assertEqual(self.status()["wind"]["value"], 3.0)
 
     def test_huge_integer_is_rejected(self):
-        self.assert_rejected("/api/vento", '{"velocidade": 1%s}' % ("0" * 400))
+        self.assert_rejected("/api/wind", '{"speed": 1%s}' % ("0" * 400))
 
     def test_out_of_range_values_are_rejected(self):
-        self.assert_rejected("/api/vento", '{"velocidade": -0.1}')
-        self.assert_rejected("/api/vento", '{"velocidade": 100.1}')
-        self.assert_rejected("/api/temperatura", '{"temperatura": -40.1, "humidade": 50}')
-        self.assert_rejected("/api/temperatura", '{"temperatura": 80.1, "humidade": 50}')
-        self.assert_rejected("/api/temperatura", '{"temperatura": 20, "humidade": 100.1}')
+        self.assert_rejected("/api/wind", '{"speed": -0.1}')
+        self.assert_rejected("/api/wind", '{"speed": 100.1}')
+        self.assert_rejected("/api/outdoor", '{"temperature": -40.1, "humidity": 50}')
+        self.assert_rejected("/api/outdoor", '{"temperature": 80.1, "humidity": 50}')
+        self.assert_rejected("/api/outdoor", '{"temperature": 20, "humidity": 100.1}')
 
     def test_temperature_post_stores_both_values_or_neither(self):
-        self.assert_rejected("/api/temperatura", '{"temperatura": 20, "humidade": 101}')
+        self.assert_rejected("/api/outdoor", '{"temperature": 20, "humidity": 101}')
         self.assertEqual(self.count("readings"), 0)
         self.assertEqual(self.count("readings_1m"), 0)
 
     def test_sensor_payloads_are_accepted_unchanged(self):
         response = self.client.post(
-            "/api/temperatura",
-            data='{"temperatura":23.4,"humidade":61.2}',
+            "/api/outdoor",
+            data='{"temperature":23.4,"humidity":61.2}',
             content_type="application/json",
         )
         self.assertEqual((response.status_code, response.text), (200, "OK"))
         response = self.client.post(
-            "/api/vento", data='{"velocidade":4.2}', content_type="application/json"
+            "/api/wind", data='{"speed":4.2}', content_type="application/json"
         )
         self.assertEqual((response.status_code, response.text), (200, "OK"))
 
@@ -175,64 +175,64 @@ class PressureAndIndoorTests(ProxyTestCase):
     def test_outdoor_payload_with_pressure_stores_all_three(self):
         # Exactly what aht20-bmp280-reader sends.
         response = self.client.post(
-            "/api/temperatura",
-            data='{"temperatura":23.4,"humidade":61.2,"pressao":1013.2}',
+            "/api/outdoor",
+            data='{"temperature":23.4,"humidity":61.2,"pressure":1013.2}',
             content_type="application/json",
         )
         self.assertEqual((response.status_code, response.text), (200, "OK"))
         data = self.status()
-        self.assertEqual(data["temperatura"]["valor"], 23.4)
-        self.assertEqual(data["humidade"]["valor"], 61.2)
-        self.assertEqual(data["pressao"]["valor"], 1013.2)
-        self.assertFalse(data["pressao"]["expirado"])
+        self.assertEqual(data["temperature"]["value"], 23.4)
+        self.assertEqual(data["humidity"]["value"], 61.2)
+        self.assertEqual(data["pressure"]["value"], 1013.2)
+        self.assertFalse(data["pressure"]["expired"])
 
     def test_pressure_is_optional(self):
         self.post_temp(20.0, 50.0)
         data = self.status()
-        self.assertEqual(data["temperatura"]["valor"], 20.0)
-        self.assertIsNone(data["pressao"]["valor"])
+        self.assertEqual(data["temperature"]["value"], 20.0)
+        self.assertIsNone(data["pressure"]["value"])
 
     def test_invalid_pressure_rejects_the_whole_post(self):
         for bad in ("299.9", "1100.1", '"abc"', "null", "true"):
             self.assert_rejected(
-                "/api/temperatura", '{"temperatura": 20, "humidade": 50, "pressao": %s}' % bad
+                "/api/outdoor", '{"temperature": 20, "humidity": 50, "pressure": %s}' % bad
             )
         self.assertEqual(self.count("readings"), 0)
 
     def test_indoor_readings_are_kept_apart_from_outdoor(self):
         response = self.client.post(
-            "/api/interno",
-            data='{"temperatura":24.5,"humidade":48.0}',
+            "/api/indoor",
+            data='{"temperature":24.5,"humidity":48.0}',
             content_type="application/json",
         )
         self.assertEqual((response.status_code, response.text), (200, "OK"))
         self.post_temp(15.0, 80.0)
 
         data = self.status()
-        self.assertEqual(data["temperatura_interna"]["valor"], 24.5)
-        self.assertEqual(data["humidade_interna"]["valor"], 48.0)
-        self.assertEqual(data["temperatura"]["valor"], 15.0)
-        self.assertEqual(data["humidade"]["valor"], 80.0)
+        self.assertEqual(data["indoor_temperature"]["value"], 24.5)
+        self.assertEqual(data["indoor_humidity"]["value"], 48.0)
+        self.assertEqual(data["temperature"]["value"], 15.0)
+        self.assertEqual(data["humidity"]["value"], 80.0)
 
     def test_indoor_payload_is_validated(self):
-        self.assert_rejected("/api/interno", '{"temperatura": 20}')
-        self.assert_rejected("/api/interno", '{"temperatura": 20, "humidade": 101}')
-        self.assert_rejected("/api/interno", "not json")
+        self.assert_rejected("/api/indoor", '{"temperature": 20}')
+        self.assert_rejected("/api/indoor", '{"temperature": 20, "humidity": 101}')
+        self.assert_rejected("/api/indoor", "not json")
         self.assertEqual(self.count("readings"), 0)
 
     def test_history_includes_new_metrics(self):
-        self.client.post("/api/temperatura", json={"temperatura": 20, "humidade": 50, "pressao": 1000})
-        self.client.post("/api/interno", json={"temperatura": 22, "humidade": 45})
-        series = self.client.get("/api/historico?periodo=3h").get_json()["series"]
+        self.client.post("/api/outdoor", json={"temperature": 20, "humidity": 50, "pressure": 1000})
+        self.client.post("/api/indoor", json={"temperature": 22, "humidity": 45})
+        series = self.client.get("/api/history?period=3h").get_json()["series"]
         self.assertEqual(set(series), set(app_module.METRICS))
-        self.assertIn(1000.0, series["pressao"]["media"])
-        self.assertIn(22.0, series["temperatura_interna"]["media"])
+        self.assertIn(1000.0, series["pressure"]["avg"])
+        self.assertIn(22.0, series["indoor_temperature"]["avg"])
 
 
 class TrendTests(ProxyTestCase):
     def post_pressure(self, value):
         response = self.client.post(
-            "/api/temperatura", json={"temperatura": 20, "humidade": 50, "pressao": value}
+            "/api/outdoor", json={"temperature": 20, "humidity": 50, "pressure": value}
         )
         self.assertEqual(response.status_code, 200)
 
@@ -247,16 +247,16 @@ class TrendTests(ProxyTestCase):
         self.now += MINUTE_MS
         self.post_pressure(1012.5)
 
-        self.assertAlmostEqual(self.status()["pressao"]["tendencia_3h"], 2.0)
+        self.assertAlmostEqual(self.status()["pressure"]["trend_3h"], 2.0)
 
     def test_trend_is_null_without_data_three_hours_ago(self):
         self.post_pressure(1010.0)
-        self.assertIsNone(self.status()["pressao"]["tendencia_3h"])
+        self.assertIsNone(self.status()["pressure"]["trend_3h"])
 
     def test_trend_is_null_without_recent_data(self):
         self.post_pressure(1010.0)
         self.now += 3 * HOUR_MS
-        self.assertIsNone(self.status()["pressao"]["tendencia_3h"])
+        self.assertIsNone(self.status()["pressure"]["trend_3h"])
 
 
 class PersistenceTests(ProxyTestCase):
@@ -269,9 +269,33 @@ class PersistenceTests(ProxyTestCase):
         fresh_client = app_module.app.test_client()
         data = fresh_client.get("/api/status").get_json()
 
-        self.assertEqual(data["vento"]["valor"], 6.5)
-        self.assertEqual(data["temperatura"]["valor"], 22.0)
-        self.assertEqual(data["vento"]["estatisticas"]["3h"]["max"], 6.5)
+        self.assertEqual(data["wind"]["value"], 6.5)
+        self.assertEqual(data["temperature"]["value"], 22.0)
+        self.assertEqual(data["wind"]["stats"]["3h"]["max"], 6.5)
+
+
+class MigrationTests(ProxyTestCase):
+    def test_readings_stored_under_old_names_are_renamed(self):
+        self.post_temp(21.5, 60.0)
+        self.post_wind(7.0)
+        before = self.status(), self.client.get("/api/history?period=24h").get_json()
+
+        # Put the database back to how an older version left it.
+        connection = app_module.connect()
+        with connection:
+            for table in ("readings", "readings_1m"):
+                for old, new in app_module.RENAMED_METRICS.items():
+                    connection.execute(f"UPDATE {table} SET metric = ? WHERE metric = ?", (old, new))
+        connection.close()
+        self.assertIsNone(self.status()["wind"]["value"])
+
+        for _ in range(2):  # a second start must change nothing
+            app_module.init_db()
+            after = self.status(), self.client.get("/api/history?period=24h").get_json()
+            self.assertEqual(after, before)
+
+    def test_every_old_name_maps_to_a_current_metric(self):
+        self.assertEqual(set(app_module.RENAMED_METRICS.values()), set(app_module.METRICS))
 
 
 class RetentionTests(ProxyTestCase):
@@ -311,14 +335,14 @@ class RetentionTests(ProxyTestCase):
 
 
 class HistoryTests(ProxyTestCase):
-    def history(self, periodo):
-        response = self.client.get(f"/api/historico?periodo={periodo}")
+    def history(self, period):
+        response = self.client.get(f"/api/history?period={period}")
         self.assertEqual(response.status_code, 200)
         return response.get_json()
 
     def test_invalid_period_is_rejected(self):
-        for query in ("", "?periodo=", "?periodo=2h", "?periodo=1y;drop"):
-            self.assertEqual(self.client.get(f"/api/historico{query}").status_code, 400)
+        for query in ("", "?period=", "?period=2h", "?period=1y;drop"):
+            self.assertEqual(self.client.get(f"/api/history{query}").status_code, 400)
 
     def test_periods_have_expected_bucket_sizes(self):
         expected = {"3h": 60, "24h": 300, "7d": 1800, "30d": 7200, "1y": 86400}
@@ -328,11 +352,11 @@ class HistoryTests(ProxyTestCase):
         )
         for period, bucket in expected.items():
             data = self.history(period)
-            self.assertEqual(data["periodo"], period)
-            self.assertEqual(data["intervalo_s"], bucket)
+            self.assertEqual(data["period"], period)
+            self.assertEqual(data["interval_s"], bucket)
             self.assertTrue(all(t % bucket == 0 for t in data["t"]))
             for metric in app_module.METRICS:
-                for field in ("media", "min", "max"):
+                for field in ("avg", "min", "max"):
                     self.assertEqual(len(data["series"][metric][field]), len(data["t"]))
 
     def test_buckets_aggregate_with_weighted_average(self):
@@ -345,11 +369,11 @@ class HistoryTests(ProxyTestCase):
 
         data = self.history("24h")
         i = data["t"].index(T0_MS // 1000)
-        wind = data["series"]["vento"]
-        self.assertEqual(wind["media"][i], 4.0)
+        wind = data["series"]["wind"]
+        self.assertEqual(wind["avg"][i], 4.0)
         self.assertEqual(wind["min"][i], 1.0)
         self.assertEqual(wind["max"][i], 9.0)
-        self.assertIsNone(data["series"]["temperatura"]["media"][i])
+        self.assertIsNone(data["series"]["temperature"]["avg"][i])
 
     def test_gaps_are_null(self):
         self.post_wind(1.0)
@@ -357,7 +381,7 @@ class HistoryTests(ProxyTestCase):
         self.post_wind(2.0)
 
         data = self.history("3h")
-        wind = data["series"]["vento"]["media"]
+        wind = data["series"]["wind"]["avg"]
         first = data["t"].index(T0_MS // 1000)
         last = data["t"].index(T0_MS // 1000 + 30 * 60)
         self.assertEqual(wind[first], 1.0)
@@ -368,15 +392,15 @@ class HistoryTests(ProxyTestCase):
         self.post_wind(1.0)
         self.now += 4 * HOUR_MS
         data = self.history("3h")
-        self.assertTrue(all(value is None for value in data["series"]["vento"]["media"]))
-        self.assertEqual(self.history("24h")["series"]["vento"]["max"].count(1.0), 1)
+        self.assertTrue(all(value is None for value in data["series"]["wind"]["avg"]))
+        self.assertEqual(self.history("24h")["series"]["wind"]["max"].count(1.0), 1)
 
     def test_history_outlives_raw_retention(self):
         self.post_wind(8.0)
         self.now += 8 * DAY_MS
         self.post_wind(1.0)  # triggers the purge of the raw row
 
-        self.assertEqual(self.history("30d")["series"]["vento"]["max"].count(8.0), 1)
+        self.assertEqual(self.history("30d")["series"]["wind"]["max"].count(8.0), 1)
 
 
 if __name__ == "__main__":

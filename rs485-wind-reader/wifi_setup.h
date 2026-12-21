@@ -18,7 +18,7 @@
 #include <Preferences.h>
 
 const unsigned long WIFI_TIMEOUT_MS = 15000;               // for each known network
-const unsigned long WIFI_OFFLINE_ANTES_MS = 5 * 60 * 1000; // outage tolerated before setup mode
+const unsigned long WIFI_OUTAGE_LIMIT_MS = 5 * 60 * 1000; // outage tolerated before setup mode
 const unsigned long PORTAL_TIMEOUT_S = 180;
 
 // Optional, in secrets.h: a password (8+ characters) for the setup network.
@@ -29,72 +29,72 @@ const char* const portalPassword = PORTAL_PASSWORD;
 const char* const portalPassword = nullptr;
 #endif
 
-bool tentarRede(const String& ssid, const String& senha) {
+bool tryNetwork(const String& ssid, const String& password) {
   if (ssid.isEmpty()) return false;
 
-  Serial.print("Conectando-se ao WiFi " + ssid);
+  Serial.print("Connecting to Wi-Fi " + ssid);
   WiFi.disconnect();
-  WiFi.begin(ssid.c_str(), senha.c_str());
-  unsigned long inicio = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - inicio < WIFI_TIMEOUT_MS) {
+  WiFi.begin(ssid.c_str(), password.c_str());
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_TIMEOUT_MS) {
     delay(500);
     Serial.print(".");
   }
   bool ok = WiFi.status() == WL_CONNECTED;
-  Serial.println(ok ? "\nWiFi conectado: " + WiFi.localIP().toString()
-                    : String("\nFalha ao conectar ao WiFi."));
+  Serial.println(ok ? "\nWi-Fi connected: " + WiFi.localIP().toString()
+                    : String("\nCould not connect to Wi-Fi."));
   return ok;
 }
 
 // Blocks until a network is chosen and works, or the time runs out.
-bool abrirPortal(const char* nome) {
-  Serial.printf("Modo de configuração: conecte-se à rede \"%s\" e abra http://192.168.4.1\n", nome);
+bool openPortal(const char* name) {
+  Serial.printf("Setup mode: join the network \"%s\" and open http://192.168.4.1\n", name);
 
   WiFiManager wm;
   wm.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
   // The time limit restarts whenever the page is used. It must not wait for phones to
   // leave: one that remembers this network would keep the board away from the router.
-  bool ok = wm.startConfigPortal(nome, portalPassword);
+  bool ok = wm.startConfigPortal(name, portalPassword);
   WiFi.mode(WIFI_STA);
 
   if (!ok) {
-    Serial.println("Modo de configuração encerrado sem uma rede nova.");
+    Serial.println("Setup mode closed without a new network.");
     return false;
   }
   Preferences prefs;
   prefs.begin("wifi-setup", false);
   prefs.putString("ssid", WiFi.SSID());
-  prefs.putString("senha", WiFi.psk());
+  prefs.putString("password", WiFi.psk());
   prefs.end();
-  Serial.println("Rede salva: " + WiFi.SSID());
+  Serial.println("Network saved: " + WiFi.SSID());
   return true;
 }
 
-// Call before every send. "nome" is the setup network's name. "falha" is set while
+// Call before every send. "name" is the setup network's name. "fault" is set while
 // there is no network, so the LED shows it during setup mode too.
-void conectarWiFi(const char* nome, volatile bool& falha) {
-  static bool jaConectou = false;
-  static unsigned long ultimaConexao = 0;
+void connectWiFi(const char* name, volatile bool& fault) {
+  static bool everConnected = false;
+  static unsigned long lastOnline = 0;
 
   bool ok = WiFi.status() == WL_CONNECTED;
-  if (!ok) ok = tentarRede(WIFI_SSID, WIFI_PASSWORD);
+  if (!ok) ok = tryNetwork(WIFI_SSID, WIFI_PASSWORD);
   if (!ok) {
-    falha = true;
+    fault = true;
     Preferences prefs;
-    String ssid, senha;
+    String ssid, password;
     if (prefs.begin("wifi-setup", true)) {  // fails if nothing was ever saved
       ssid = prefs.getString("ssid", "");
-      senha = prefs.getString("senha", "");
+      password = prefs.getString("password", "");
       prefs.end();
     }
-    ok = tentarRede(ssid, senha);
+    ok = tryNetwork(ssid, password);
   }
   // Right after power-on, open setup mode at once. Later, only after a long outage.
-  if (!ok && (!jaConectou || millis() - ultimaConexao >= WIFI_OFFLINE_ANTES_MS)) {
-    ok = abrirPortal(nome);
+  if (!ok && (!everConnected || millis() - lastOnline >= WIFI_OUTAGE_LIMIT_MS)) {
+    ok = openPortal(name);
   }
   if (ok) {
-    jaConectou = true;
-    ultimaConexao = millis();
+    everConnected = true;
+    lastOnline = millis();
   }
 }

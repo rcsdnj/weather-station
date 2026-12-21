@@ -1,23 +1,22 @@
-// "Histórico" panel. Uses helpers and `metricsOrder` from index.js.
+// History panel. Uses t() from i18n.js, and helpers and `metricsOrder` from index.js.
 (function () {
   const REFRESH_INTERVAL_MS = 60000;
   const FETCH_TIMEOUT_MS = 15000;
   const CHART_HEIGHT = 200;
-  const LOCALE = "pt";
 
   const FONT = "12px Arial, Helvetica, sans-serif";
   const AXIS_TEXT = cssVar("--muted");
   const GRID = cssVar("--border");
 
-  const fmtHora = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false });
-  const fmtDia = new Intl.DateTimeFormat(LOCALE, { day: "2-digit", month: "2-digit" });
-  const fmtMes = new Intl.DateTimeFormat(LOCALE, { month: "short" });
-  const fmtDiaAno = new Intl.DateTimeFormat(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric" });
+  const timeFormat = new Intl.DateTimeFormat(LANGUAGE, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const dayFormat = new Intl.DateTimeFormat(LANGUAGE, { day: "2-digit", month: "2-digit" });
+  const monthFormat = new Intl.DateTimeFormat(LANGUAGE, { month: "short" });
+  const dateFormat = new Intl.DateTimeFormat(LANGUAGE, { day: "2-digit", month: "2-digit", year: "numeric" });
 
   const charts = {};
-  let periodo = document.querySelector('input[name="periodo"]:checked').value;
-  let historico = null;
-  let ultimoPedido = 0;
+  let period = document.querySelector('input[name="period"]:checked').value;
+  let historyData = null;
+  let lastRequest = 0;
 
   const container = document.getElementById("history-charts");
   const note = document.getElementById("history-note");
@@ -41,27 +40,27 @@
     if (value === null || value === undefined) {
       return null;
     }
-    return metricName === "vento" ? convertWindValue(value) : value;
+    return metricName === "wind" ? convertWindValue(value) : value;
   }
 
   function formatTick(timestamp, spanSeconds, tickStep) {
     const date = new Date(timestamp * 1000);
     if (spanSeconds > 90 * 86400) {
       // Compact "dez/25": the locale's own format ("dez. de 25") is too wide for the axis.
-      return `${fmtMes.format(date).replace(".", "")}/${String(date.getFullYear()).slice(2)}`;
+      return `${monthFormat.format(date).replace(".", "")}/${String(date.getFullYear()).slice(2)}`;
     }
     if (tickStep >= 86400) {
-      return fmtDia.format(date);
+      return dayFormat.format(date);
     }
-    return fmtHora.format(date);
+    return timeFormat.format(date);
   }
 
-  function formatMomento(timestamp) {
+  function formatMoment(timestamp) {
     const date = new Date(timestamp * 1000);
-    if (historico && historico.intervalo_s >= 86400) {
-      return fmtDiaAno.format(date);
+    if (historyData && historyData.interval_s >= 86400) {
+      return dateFormat.format(date);
     }
-    return `${fmtDia.format(date)} ${fmtHora.format(date)}`;
+    return `${dayFormat.format(date)} ${timeFormat.format(date)}`;
   }
 
   function buildYRange(metricName) {
@@ -70,10 +69,10 @@
         return [0, 1];
       }
       const [low, high] = uPlot.rangeNum(min, max, 0.1, true);
-      if (metricName === "vento") {
+      if (metricName === "wind") {
         return [0, Math.max(high, 1)];
       }
-      if (metricName === "humidade" || metricName === "humidade_interna") {
+      if (metricName === "humidity" || metricName === "indoor_humidity") {
         return [Math.max(low, 0), Math.min(high, 100)];
       }
       return [low, high];
@@ -117,7 +116,7 @@
           tooltip.replaceChildren();
           const heading = document.createElement("div");
           heading.className = "history-tooltip-time";
-          heading.textContent = formatMomento(u.data[0][idx]);
+          heading.textContent = formatMoment(u.data[0][idx]);
           tooltip.appendChild(heading);
 
           const unit = getMetricUnit(metricName);
@@ -125,12 +124,12 @@
 
           if (u.data[1][idx] === null || u.data[1][idx] === undefined) {
             const empty = document.createElement("div");
-            empty.textContent = "Sem dados";
+            empty.textContent = t("age.none");
             tooltip.appendChild(empty);
           } else {
-            addRow("Máx", format(u.data[3][idx]), false);
-            addRow("Média", format(u.data[1][idx]), true);
-            addRow("Mín", format(u.data[2][idx]), false);
+            addRow(t("value.max"), format(u.data[3][idx]), false);
+            addRow(t("value.avg"), format(u.data[1][idx]), true);
+            addRow(t("value.min"), format(u.data[2][idx]), false);
           }
 
           tooltip.hidden = false;
@@ -148,15 +147,15 @@
   }
 
   function createFigure(metricName, index) {
-    if (index === 0 || METRICS[metricsOrder[index - 1]].grupo !== METRICS[metricName].grupo) {
-      container.insertAdjacentHTML("beforeend", groupHeading(METRICS[metricName].grupo));
+    if (index === 0 || METRICS[metricsOrder[index - 1]].group !== METRICS[metricName].group) {
+      container.insertAdjacentHTML("beforeend", groupHeading(METRICS[metricName].group));
     }
     const figure = document.createElement("figure");
     figure.className = "history-chart";
     figure.dataset.metric = metricName;
     figure.innerHTML = `
       <figcaption><span class="history-key" aria-hidden="true"></span><span>${getMetricTitle(metricName)} (<span class="history-unit"></span>)</span></figcaption>
-      <div class="history-plot"><p class="history-empty" hidden>Sem dados neste período</p></div>
+      <div class="history-plot"><p class="history-empty" hidden>${t("history.empty")}</p></div>
     `;
     container.appendChild(figure);
   }
@@ -182,7 +181,7 @@
         legend: { show: false },
         cursor: {
           y: false,
-          sync: { key: "historico" },
+          sync: { key: "history" },
           drag: { x: false, y: false, setScale: false },
           points: { size: 8, width: 2, stroke: "#ffffff" }
         },
@@ -204,14 +203,14 @@
             ...axis,
             // No thousands separator: in Portuguese "1.013" would read as a decimal.
             size: 48,
-            values: (u, splits) => splits.map(split => split.toLocaleString(LOCALE, { maximumFractionDigits: 1, useGrouping: false }))
+            values: (u, splits) => splits.map(split => split.toLocaleString(LANGUAGE, { maximumFractionDigits: 1, useGrouping: false }))
           }
         ],
         series: [
           {},
-          { label: "Média", stroke: color, width: 2, spanGaps: false, points: { show: false } },
-          { label: "Mín", stroke: "transparent", width: 0, spanGaps: false, points: { show: false } },
-          { label: "Máx", stroke: "transparent", width: 0, spanGaps: false, points: { show: false } }
+          { label: t("value.avg"), stroke: color, width: 2, spanGaps: false, points: { show: false } },
+          { label: t("value.min"), stroke: "transparent", width: 0, spanGaps: false, points: { show: false } },
+          { label: t("value.max"), stroke: "transparent", width: 0, spanGaps: false, points: { show: false } }
         ],
         bands: [{ series: [3, 2], fill: hexToRgba(color, 0.1) }],
         plugins: [buildTooltipPlugin(metricName, plotElement)]
@@ -226,66 +225,66 @@
       const figure = figureFor(metricName);
       figure.querySelector(".history-unit").textContent = getMetricUnit(metricName);
 
-      if (!historico) {
+      if (!historyData) {
         return;
       }
 
-      const serie = historico.series[metricName];
-      const media = serie.media.map(value => chartValue(metricName, value));
+      const values = historyData.series[metricName];
+      const averages = values.avg.map(value => chartValue(metricName, value));
       charts[metricName].setData([
-        historico.t,
-        media,
-        serie.min.map(value => chartValue(metricName, value)),
-        serie.max.map(value => chartValue(metricName, value))
+        historyData.t,
+        averages,
+        values.min.map(value => chartValue(metricName, value)),
+        values.max.map(value => chartValue(metricName, value))
       ]);
 
-      const empty = media.every(value => value === null);
+      const empty = averages.every(value => value === null);
       figure.querySelector(".history-empty").hidden = !empty;
     });
   }
 
   function renderTable() {
-    if (!tableDetails.open || !historico) {
+    if (!tableDetails.open || !historyData) {
       return;
     }
 
     const groups = metricsOrder
       .map(m => `<th colspan="3" scope="colgroup">${getMetricLabel(m)} (${getMetricUnit(m)})</th>`)
       .join("");
-    const columns = metricsOrder.map(() => "<th>Média</th><th>Mín</th><th>Máx</th>").join("");
+    const columns = metricsOrder.map(() => `<th>${t("value.avg")}</th><th>${t("value.min")}</th><th>${t("value.max")}</th>`).join("");
 
     const rows = [];
-    for (let i = historico.t.length - 1; i >= 0; i--) {
-      if (metricsOrder.every(m => historico.series[m].media[i] === null)) {
+    for (let i = historyData.t.length - 1; i >= 0; i--) {
+      if (metricsOrder.every(m => historyData.series[m].avg[i] === null)) {
         continue;
       }
       const cells = metricsOrder
         .map(m => {
-          const serie = historico.series[m];
-          return [serie.media[i], serie.min[i], serie.max[i]]
+          const values = historyData.series[m];
+          return [values.avg[i], values.min[i], values.max[i]]
             .map(value => `<td>${formatMetricValue(m, value)}</td>`)
             .join("");
         })
         .join("");
-      rows.push(`<tr><th scope="row">${formatMomento(historico.t[i])}</th>${cells}</tr>`);
+      rows.push(`<tr><th scope="row">${formatMoment(historyData.t[i])}</th>${cells}</tr>`);
     }
 
     tableWrapper.innerHTML = rows.length === 0
-      ? "<p>Sem dados neste período</p>"
+      ? `<p>${t("history.empty")}</p>`
       : `<table class="history-table">
           <thead>
-            <tr><th rowspan="2" scope="col">Momento</th>${groups}</tr>
+            <tr><th rowspan="2" scope="col">${t("history.moment")}</th>${groups}</tr>
             <tr>${columns}</tr>
           </thead>
           <tbody>${rows.join("")}</tbody>
         </table>`;
   }
 
-  function fetchHistorico() {
-    const pedido = ++ultimoPedido;
+  function fetchHistory() {
+    const request = ++lastRequest;
     container.classList.add("is-loading");
 
-    fetch(`/api/historico?periodo=${encodeURIComponent(periodo)}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+    fetch(`/api/history?period=${encodeURIComponent(period)}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
       .then(resp => {
         if (!resp.ok) {
           throw new Error(`HTTP ${resp.status}`);
@@ -294,22 +293,22 @@
       })
       .then(data => {
         // A newer request (the user switched period) supersedes this response.
-        if (pedido !== ultimoPedido) {
+        if (request !== lastRequest) {
           return;
         }
-        historico = data;
+        historyData = data;
         note.hidden = true;
         renderCharts();
         renderTable();
       })
       .catch(e => {
-        console.log("erro: " + e);
-        if (pedido === ultimoPedido) {
+        console.log("History request failed: " + e);
+        if (request === lastRequest) {
           note.hidden = false;
         }
       })
       .finally(() => {
-        if (pedido === ultimoPedido) {
+        if (request === lastRequest) {
           container.classList.remove("is-loading");
         }
       });
@@ -330,14 +329,14 @@
     });
   }).observe(container);
 
-  document.querySelectorAll('input[name="periodo"]').forEach(el => {
+  document.querySelectorAll('input[name="period"]').forEach(el => {
     el.addEventListener("change", e => {
-      periodo = e.target.value;
-      fetchHistorico();
+      period = e.target.value;
+      fetchHistory();
     });
   });
 
-  document.addEventListener("unidadechange", () => {
+  document.addEventListener("windunitchange", () => {
     renderCharts();
     renderTable();
   });
@@ -345,6 +344,6 @@
   tableDetails.addEventListener("toggle", renderTable);
 
   renderCharts();
-  fetchHistorico();
-  setInterval(fetchHistorico, REFRESH_INTERVAL_MS);
+  fetchHistory();
+  setInterval(fetchHistory, REFRESH_INTERVAL_MS);
 })();

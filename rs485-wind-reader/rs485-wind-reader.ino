@@ -14,7 +14,7 @@
 #include <HTTPClient.h>
 #include <ModbusMaster.h>
 
-// Pinos RS485
+// RS485 pins
 #define MAX485_DE_RE  D2
 #define RS485_RX      D0
 #define RS485_TX      D1
@@ -29,16 +29,15 @@
 #include "wifi_setup.h"
 
 // Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
-const char* SETUP_NETWORK = "Estacao-Vento";
+const char* SETUP_NETWORK = "Station-Wind";
 
-// URL do endpoint do servidor
-const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/vento";
+const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/wind";
 
 // Modbus
 ModbusMaster node;
 
 unsigned long lastSend = 0;
-const unsigned long intervalo = 1000;  // 10 segundos
+const unsigned long SEND_INTERVAL_MS = 1000;
 
 // Read by the LED task. A sensor fault takes priority over a send fault.
 volatile bool sensorFault = false;
@@ -116,7 +115,7 @@ void setup() {
   led(false, false);
   xTaskCreate(ledTask, "led", 2048, nullptr, 1, nullptr);
 
-  // Configura RS485
+  // Set up RS485
   pinMode(MAX485_DE_RE, OUTPUT);
   digitalWrite(MAX485_DE_RE, LOW);
   Serial2.begin(4800, SERIAL_8N1, RS485_RX, RS485_TX);
@@ -124,44 +123,44 @@ void setup() {
   node.preTransmission(preTransmission);
   node.postTransmission(postTransmission);
 
-  conectarWiFi(SETUP_NETWORK, sendFault);
+  connectWiFi(SETUP_NETWORK, sendFault);
 }
 
 void loop() {
-  conectarWiFi(SETUP_NETWORK, sendFault);
+  connectWiFi(SETUP_NETWORK, sendFault);
   if (WiFi.status() != WL_CONNECTED) return;
 
   unsigned long now = millis();
-  if (now - lastSend >= intervalo) {
+  if (now - lastSend >= SEND_INTERVAL_MS) {
     lastSend = now;
 
-    float velocidade = -1.0;
+    float speed = -1.0;
     uint8_t result = node.readHoldingRegisters(0x0000, 1);
     sensorFault = result != node.ku8MBSuccess;
     if (result == node.ku8MBSuccess) {
-      velocidade = node.getResponseBuffer(0) / 10.0;
-      Serial.println("Velocidade lida: " + String(velocidade, 1) + " m/s");
+      speed = node.getResponseBuffer(0) / 10.0;
+      Serial.println("Speed read: " + String(speed, 1) + " m/s");
     } else {
-      Serial.println("Erro ao ler sensor: código " + String(result));
+      Serial.println("Sensor read failed: code " + String(result));
       return;
     }
 
-    // Envia via HTTP
+    // Send over HTTP
     HTTPClient http;
     http.begin(serverUrl);
     http.addHeader("Content-Type", "application/json");
 
-    String payload = "{\"velocidade\":" + String(velocidade, 1) + "}";
+    String payload = "{\"speed\":" + String(speed, 1) + "}";
     sendBlink = true;
     int httpCode = http.POST(payload);
     sendFault = httpCode != HTTP_CODE_OK;
 
     if (httpCode > 0) {
-      Serial.println("POST enviado com sucesso:");
-      Serial.println("Código: " + String(httpCode));
+      Serial.println("POST sent:");
+      Serial.println("Code: " + String(httpCode));
       Serial.println("Payload: " + payload);
     } else {
-      Serial.println("Erro ao enviar POST: " + http.errorToString(httpCode));
+      Serial.println("POST failed: " + http.errorToString(httpCode));
     }
 
     http.end();
