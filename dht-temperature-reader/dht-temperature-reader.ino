@@ -1,14 +1,16 @@
 // Indoor sensor: DHT22 (temperature, humidity) on an Arduino Nano ESP32.
 //
 // Board: "Arduino Nano ESP32" (package "Arduino ESP32 Boards").
-// Libraries: "DHT sensor library" and "Adafruit Unified Sensor" (Library Manager).
+// Libraries: "DHT sensor library", "Adafruit Unified Sensor" and
+// "WiFiManager" by tzapu (Library Manager).
 // Linux upload: needs a udev rule for USB vendor 2341; if the board isn't found,
 // double-tap reset (the LED pulses green) and upload again.
 //
 // Onboard RGB LED:
 //   steady green      -> everything working
 //   fast red blinking -> the DHT22 couldn't be read (check the data/power contacts)
-//   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
+//   slow red blinking -> readings couldn't be sent (Wi-Fi or server), or the
+//                        board is in Wi-Fi setup mode (see wifi_setup.h)
 //   one short blink   -> a reading is being sent (on top of any of the above)
 
 #include <WiFi.h>
@@ -22,6 +24,10 @@
 #else
 #error "Missing secrets.h: copy secrets.example.h to secrets.h and fill in your Wi-Fi network"
 #endif
+#include "wifi_setup.h"
+
+// Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
+const char* SETUP_NETWORK = "Estacao-Interna";
 
 // Stored apart from the outdoor station (aht20-bmp280-reader).
 const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/interno";
@@ -31,7 +37,6 @@ const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/interno";
 
 // The DHT22 can't be read more often than every 2 s; 10 s matches the outdoor station.
 const unsigned long SEND_INTERVAL_MS = 10000;
-const unsigned long WIFI_TIMEOUT_MS = 15000;
 const uint16_t HTTP_TIMEOUT_MS = 5000;
 
 DHT dht(DHTPIN, DHTTYPE);
@@ -102,24 +107,6 @@ void ledTask(void*) {
 
 // ---------------------------------------------------------------------------
 
-void conectarWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-
-  Serial.print("Conectando-se ao WiFi");
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  unsigned long inicio = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - inicio < WIFI_TIMEOUT_MS) {
-    delay(500);
-    Serial.print(".");
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("\nWiFi conectado: " + WiFi.localIP().toString());
-  } else {
-    Serial.println("\nFalha ao conectar ao WiFi.");
-  }
-}
-
 // Reads the DHT22. Returns false if the reading failed or is impossible.
 bool lerDht(float& temp, float& umid) {
   temp = dht.readTemperature();
@@ -178,7 +165,7 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  conectarWiFi();
+  conectarWiFi(SETUP_NETWORK, sendFault);
 }
 
 void loop() {
@@ -204,7 +191,7 @@ void loop() {
   char payload[64];
   snprintf(payload, sizeof(payload), "{\"temperatura\":%.1f,\"humidade\":%.1f}", temp, umid);
 
-  conectarWiFi();
+  conectarWiFi(SETUP_NETWORK, sendFault);
   bool enviado = WiFi.status() == WL_CONNECTED && enviar(payload);
   if (enviado) {
     envios++;
