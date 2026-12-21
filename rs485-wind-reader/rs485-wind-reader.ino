@@ -1,12 +1,13 @@
 // Wind sensor: RS485 (Modbus) anemometer on an Arduino Nano ESP32.
 //
 // Board: "Arduino Nano ESP32" (package "Arduino ESP32 Boards").
-// Library: "ModbusMaster" (Library Manager).
+// Libraries: "ModbusMaster" and "WiFiManager" by tzapu (Library Manager).
 //
 // Onboard RGB LED:
 //   steady green      -> everything working
 //   fast red blinking -> the wind sensor couldn't be read (check the RS485 wiring and power)
-//   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
+//   slow red blinking -> readings couldn't be sent (Wi-Fi or server), or the
+//                        board is in Wi-Fi setup mode (see wifi_setup.h)
 //   one short blink   -> a reading is being sent (on top of any of the above)
 
 #include <WiFi.h>
@@ -25,9 +26,10 @@
 #else
 #error "Missing secrets.h: copy secrets.example.h to secrets.h and fill in your Wi-Fi network"
 #endif
+#include "wifi_setup.h"
 
-const char* ssid = WIFI_SSID;
-const char* password = WIFI_PASSWORD;
+// Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
+const char* SETUP_NETWORK = "Estacao-Vento";
 
 // URL do endpoint do servidor
 const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/vento";
@@ -104,24 +106,6 @@ void postTransmission() {
   digitalWrite(MAX485_DE_RE, LOW);
 }
 
-void conectarWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-
-  Serial.print("Conectando-se ao WiFi");
-  WiFi.begin(ssid, password);
-  unsigned long inicio = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - inicio < 15000) {
-    delay(500);
-    Serial.print(".");
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("\nWiFi conectado: " + WiFi.localIP().toString());
-  } else {
-    Serial.println("\nFalha ao conectar ao WiFi.");
-  }
-}
-
 void setup() {
   Serial.begin(115200);
 
@@ -140,17 +124,12 @@ void setup() {
   node.preTransmission(preTransmission);
   node.postTransmission(postTransmission);
 
-  conectarWiFi();
+  conectarWiFi(SETUP_NETWORK, sendFault);
 }
 
 void loop() {
-  if (WiFi.status() != WL_CONNECTED) {
-    conectarWiFi();
-    if (WiFi.status() != WL_CONNECTED) {
-      sendFault = true;
-      return;
-    }
-  }
+  conectarWiFi(SETUP_NETWORK, sendFault);
+  if (WiFi.status() != WL_CONNECTED) return;
 
   unsigned long now = millis();
   if (now - lastSend >= intervalo) {
