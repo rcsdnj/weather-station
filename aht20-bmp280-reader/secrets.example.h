@@ -4,3 +4,7 @@
 
 #define WIFI_SSID "your-network-name"
 #define WIFI_PASSWORD "your-password"
+
+// Optional: password (8+ characters) for the network the board opens in setup mode.
+// Without it, that network is open to anyone nearby.
+// #define PORTAL_PASSWORD "choose-a-password"

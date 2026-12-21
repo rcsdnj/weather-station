@@ -4,12 +4,14 @@
 //
 // Board: "ESP32S3 Dev Module". For the N16R8 module set Flash Size 16MB,
 // PSRAM "OPI PSRAM" and, to see Serial over the USB port, USB CDC On Boot "Enabled".
-// Libraries: "Adafruit AHTX0", "Adafruit BMP280" and "DHT sensor library" (Library Manager).
+// Libraries: "Adafruit AHTX0", "Adafruit BMP280",
+// "DHT sensor library" and "WiFiManager" by tzapu (Library Manager).
 //
 // Onboard RGB LED:
 //   steady green      -> everything working
 //   fast red blinking -> a sensor couldn't be read (check SDA/SCL/DHT data/power contacts)
-//   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
+//   slow red blinking -> readings couldn't be sent (Wi-Fi or server), or the
+//                        board is in Wi-Fi setup mode (see wifi_setup.h)
 //   one short blink   -> a reading is being sent (on top of any of the above)
 
 #include <WiFi.h>
@@ -26,6 +28,10 @@
 #else
 #error "Missing secrets.h: copy secrets.example.h to secrets.h and fill in your Wi-Fi network"
 #endif
+#include "wifi_setup.h"
+
+// Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
+const char* SETUP_NETWORK = "Estacao-Externa";
 
 const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/temperatura";
 
@@ -51,7 +57,6 @@ const float ALTITUDE_M = 0.0;
 // The AHT20 heats itself if read more often than every few seconds, and the
 // DHT22 can't be read more often than every 2 s.
 const unsigned long SEND_INTERVAL_MS = 10000;
-const unsigned long WIFI_TIMEOUT_MS = 15000;
 const uint16_t HTTP_TIMEOUT_MS = 5000;
 
 Adafruit_AHTX0 aht;
@@ -123,24 +128,6 @@ void ledTask(void*) {
 }
 
 // ---------------------------------------------------------------------------
-
-void conectarWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
-
-  Serial.print("Conectando-se ao WiFi");
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  unsigned long inicio = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - inicio < WIFI_TIMEOUT_MS) {
-    delay(500);
-    Serial.print(".");
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("\nWiFi conectado: " + WiFi.localIP().toString());
-  } else {
-    Serial.println("\nFalha ao conectar ao WiFi.");
-  }
-}
 
 // Each sensor is (re)started independently, so a loose wire on one
 // doesn't stop the other, and a sensor that comes back is picked up again.
@@ -259,7 +246,7 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  conectarWiFi();
+  conectarWiFi(SETUP_NETWORK, sendFault);
 }
 
 void loop() {
@@ -306,7 +293,7 @@ void loop() {
              "{\"temperatura\":%.1f,\"humidade\":%.1f,\"pressao\":%.1f}", temp, umid, pressao);
   }
 
-  conectarWiFi();
+  conectarWiFi(SETUP_NETWORK, sendFault);
   bool enviado = WiFi.status() == WL_CONNECTED && enviar(payload);
   if (enviado) {
     envios++;
