@@ -10,6 +10,7 @@
 //   steady green      -> everything working
 //   fast red blinking -> a sensor couldn't be read (check SDA/SCL/DHT data/power contacts)
 //   slow red blinking -> readings couldn't be sent (Wi-Fi or server)
+//   one short blink   -> a reading is being sent (on top of any of the above)
 
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -70,6 +71,8 @@ unsigned long envios = 0;
 // Read by the LED task. A sensor fault takes priority over a send fault.
 volatile bool sensorFault = false;
 volatile bool sendFault = false;
+// Set when a POST starts; the LED task clears it and shows one short blink.
+volatile bool sendBlink = false;
 
 // ---------------------------------------------------------------------------
 // LED. Runs in its own task, so it keeps blinking while Wi-Fi or HTTP blocks.
@@ -78,29 +81,44 @@ void led(uint8_t r, uint8_t g, uint8_t b) {
   rgbLedWrite(LED_PIN, r * LED_BRIGHTNESS / 255, g * LED_BRIGHTNESS / 255, b * LED_BRIGHTNESS / 255);
 }
 
-void piscar(uint8_t r, uint8_t g, uint8_t b, uint32_t ms) {
-  led(r, g, b);
-  vTaskDelay(pdMS_TO_TICKS(ms));
-  led(0, 0, 0);
-  vTaskDelay(pdMS_TO_TICKS(ms));
-}
+enum LedColor { LED_OFF, LED_IS_RED, LED_IS_GREEN };
 
 void ledTask(void*) {
-  bool green = false;
+  int shown = -1;
+  bool blinking = false;
+  uint32_t blinkStart = 0;
+
   for (;;) {
-    if (sensorFault) {
-      piscar(255, 0, 0, 100);   // fast red
-      green = false;
-    } else if (sendFault) {
-      piscar(255, 0, 0, 1000);  // slow red
-      green = false;
-    } else {
-      if (!green) {
-        led(0, 255, 0);         // steady green, written only when it changes
-        green = true;
-      }
-      vTaskDelay(pdMS_TO_TICKS(50));
+    uint32_t now = millis();
+    bool sensor = sensorFault;
+    bool send = sendFault;
+
+    bool on = true;                              // steady green
+    if (sensor) on = (now / 100) % 2 == 0;       // fast red
+    else if (send) on = (now / 1000) % 2 == 0;   // slow red
+
+    if (sendBlink) {
+      sendBlink = false;
+      blinking = true;
+      blinkStart = now;
     }
+    if (blinking) {
+      // Fast blinking needs a longer pause, or the blink would be lost in it.
+      if (now - blinkStart >= (sensor ? 400 : 120)) {
+        blinking = false;
+      } else if (send && !sensor) {
+        on = !on;  // in the dark half of slow red, a short flash is what can be seen
+      } else {
+        on = false;
+      }
+    }
+
+    int color = !on ? LED_OFF : (sensor || send) ? LED_IS_RED : LED_IS_GREEN;
+    if (color != shown) {  // written only when it changes
+      led(color == LED_IS_RED ? 255 : 0, color == LED_IS_GREEN ? 255 : 0, 0);
+      shown = color;
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
 
@@ -217,6 +235,7 @@ bool enviar(const char* payload) {
   http.begin(serverUrl);
   http.addHeader("Content-Type", "application/json");
 
+  sendBlink = true;
   int httpCode = http.POST((uint8_t*)payload, strlen(payload));
   bool ok = httpCode == HTTP_CODE_OK;
   if (ok) {
