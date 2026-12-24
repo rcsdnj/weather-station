@@ -4,7 +4,7 @@
 //
 // Board: "ESP32S3 Dev Module". For the N16R8 module set Flash Size 16MB,
 // PSRAM "OPI PSRAM" and, to see Serial over the USB port, USB CDC On Boot "Enabled".
-// Libraries: "Adafruit AHTX0", "Adafruit BMP280",
+// Libraries: "Adafruit BMP280",
 // "DHT sensor library" and "WiFiManager" by tzapu (Library Manager).
 //
 // Onboard RGB LED:
@@ -17,7 +17,6 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <Wire.h>
-#include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
 #include <DHT.h>
 
@@ -59,7 +58,17 @@ const float ALTITUDE_M = 0.0;
 const unsigned long SEND_INTERVAL_MS = 10000;
 const uint16_t HTTP_TIMEOUT_MS = 5000;
 
-Adafruit_AHTX0 aht;
+// If loop() makes no progress for this long, the board restarts. A sensor or
+// library that hangs would otherwise freeze it with the LED still green. The
+// longest normal wait is Wi-Fi setup mode, which closes after a few minutes.
+const unsigned long STALL_RESTART_MS = 10 * 60 * 1000;
+volatile unsigned long loopAlive = 0;
+
+// AHT20, read directly: the Adafruit library waits forever when the sensor
+// stops answering, which froze the board.
+const uint8_t AHT20_ADDRESS = 0x38;
+const unsigned long AHT20_TIMEOUT_MS = 300;
+
 Adafruit_BMP280 bmp(&Wire);
 DHT dht(DHT_PIN, DHT22);
 bool ahtReady = false;
@@ -123,17 +132,68 @@ void ledTask(void*) {
       led(color == LED_IS_RED ? 255 : 0, color == LED_IS_GREEN ? 255 : 0, 0);
       shown = color;
     }
+
+    if (millis() - loopAlive > STALL_RESTART_MS) {
+      Serial.println("Main loop stalled: restarting.");
+      Serial.flush();
+      ESP.restart();
+    }
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
 
 // ---------------------------------------------------------------------------
 
+// --- AHT20 ------------------------------------------------------------------
+
+// Status byte, or -1 if the sensor didn't answer.
+int ahtStatus() {
+  if (Wire.requestFrom(AHT20_ADDRESS, (uint8_t)1) != 1) return -1;
+  return Wire.read();
+}
+
+bool ahtWrite(const uint8_t* bytes, size_t count) {
+  Wire.beginTransmission(AHT20_ADDRESS);
+  Wire.write(bytes, count);
+  return Wire.endTransmission() == 0;
+}
+
+// Waits until the sensor is no longer busy, giving up after AHT20_TIMEOUT_MS.
+bool ahtWaitReady() {
+  unsigned long start = millis();
+  for (;;) {
+    int status = ahtStatus();
+    if (status >= 0 && !(status & 0x80)) return true;
+    if (millis() - start > AHT20_TIMEOUT_MS) return false;
+    delay(10);
+  }
+}
+
+// Soft reset, then calibration if the sensor asks for it (datasheet sequence).
+bool startAht() {
+  const uint8_t reset[] = {0xBA};
+  if (!ahtWrite(reset, 1)) return false;
+  delay(20);
+  if (!ahtWaitReady()) return false;
+
+  int status = ahtStatus();
+  if (status < 0) return false;
+  if (!(status & 0x08)) {
+    const uint8_t calibrate[] = {0xBE, 0x08, 0x00};
+    ahtWrite(calibrate, 3);
+    delay(10);
+    if (!ahtWaitReady()) return false;
+    status = ahtStatus();
+    if (status < 0 || !(status & 0x08)) return false;
+  }
+  return true;
+}
+
 // Each sensor is (re)started independently, so a loose wire on one
 // doesn't stop the other, and a sensor that comes back is picked up again.
 void startSensors() {
   if (!USE_DHT22 && !ahtReady) {
-    ahtReady = aht.begin(&Wire);
+    ahtReady = startAht();
     Serial.println(ahtReady ? "AHT20 found." : "AHT20 not found.");
   }
 
@@ -155,14 +215,25 @@ void startSensors() {
 // Reads the AHT20. Returns false, and restarts the sensor next time, if the
 // reading is impossible.
 bool readAht(float& temp, float& humidity) {
-  sensors_event_t humidityEvent, tempEvent;
-  if (!aht.getEvent(&humidityEvent, &tempEvent)) {
+  const uint8_t measure[] = {0xAC, 0x33, 0x00};
+  uint8_t data[6];
+  bool ok = ahtWrite(measure, 3);
+  if (ok) {
+    delay(80);  // the datasheet's measurement time
+    ok = ahtWaitReady() && Wire.requestFrom(AHT20_ADDRESS, (uint8_t)6) == 6;
+  }
+  if (!ok) {
     Serial.println("AHT20 did not respond (I2C).");
     ahtReady = false;
     return false;
   }
-  temp = tempEvent.temperature;
-  humidity = humidityEvent.relative_humidity;
+  for (uint8_t& b : data) b = Wire.read();
+
+  // 20 bits each, scaled as in the datasheet.
+  uint32_t rawHumidity = ((uint32_t)data[1] << 12) | ((uint32_t)data[2] << 4) | (data[3] >> 4);
+  uint32_t rawTemp = ((uint32_t)(data[3] & 0x0F) << 16) | ((uint32_t)data[4] << 8) | data[5];
+  humidity = rawHumidity * 100.0f / 1048576.0f;
+  temp = rawTemp * 200.0f / 1048576.0f - 50.0f;
 
   // All-zero bytes from the sensor decode as exactly -50 °C and 0 %: the data
   // never arrived, usually because of a bad contact on SDA, SCL or power.
@@ -238,6 +309,8 @@ bool sendReading(const char* payload) {
 
 void setup() {
   Serial.begin(115200);
+  loopAlive = millis();
+  if (esp_reset_reason() == ESP_RST_SW) Serial.println("Restarted by the program (stall or setup).");
   xTaskCreate(ledTask, "led", 2048, nullptr, 1, nullptr);
 
   Wire.begin(I2C_SDA, I2C_SCL);
@@ -250,6 +323,7 @@ void setup() {
 }
 
 void loop() {
+  loopAlive = millis();
   unsigned long now = millis();
   if (!firstSend && now - lastSend < SEND_INTERVAL_MS) {
     delay(50);
