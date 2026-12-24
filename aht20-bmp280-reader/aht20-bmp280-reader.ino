@@ -2,8 +2,10 @@
 // Set USE_DHT22 below to take temperature and humidity from a DHT22 instead,
 // keeping the BMP280 for pressure.
 //
-// Board: "ESP32S3 Dev Module". For the N16R8 module set Flash Size 16MB,
-// PSRAM "OPI PSRAM" and, to see Serial over the USB port, USB CDC On Boot "Enabled".
+// Board: "ESP32S3 Dev Module", Flash Size "8MB", PSRAM "Disabled" and, to see
+// Serial over the USB port, USB CDC On Boot "Enabled". The installed board has
+// 8 MB of flash and no octal PSRAM: a larger Flash Size, or "OPI PSRAM", makes it
+// restart in a loop at power-on. The program needs no PSRAM.
 // Libraries: "Adafruit BMP280",
 // "DHT sensor library" and "WiFiManager" by tzapu (Library Manager).
 //
@@ -34,7 +36,8 @@ const char* SETUP_NETWORK = "Station-Outdoor";
 
 const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/outdoor";
 
-// I2C pins. 8/9 are the ESP32-S3 defaults; avoid GPIO 35-37 (used by the OPI PSRAM).
+// I2C pins. 8/9 are the ESP32-S3 defaults; avoid GPIO 35-37 (used by the PSRAM on
+// boards that have octal PSRAM).
 const int I2C_SDA = 8;
 const int I2C_SCL = 9;
 
