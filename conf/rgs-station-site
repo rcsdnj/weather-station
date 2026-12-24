@@ -1,0 +1,58 @@
+# Site for the second station, rgs-station.duckdns.org. Same layout as
+# station-site, with its own proxy (port 5001) and web folder.
+
+# HTTP server (port 80)
+server {
+    listen 80;
+    server_name rgs-station.duckdns.org;
+
+    # Plain HTTP is allowed only for /api/, which the sensors use
+    location /api/ {
+        proxy_pass http://127.0.0.1:5001/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+
+    # Everything else is redirected to HTTPS
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# HTTPS server (port 443)
+server {
+    listen 443 ssl;
+    server_name rgs-station.duckdns.org;
+
+    ssl_certificate /etc/letsencrypt/live/rgs-station.duckdns.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/rgs-station.duckdns.org/privkey.pem;
+
+    root /var/www/rgs-station;
+    index index.html;
+
+    # Main page and static files.
+    # "no-cache" makes the browser check with the server before reusing a file.
+    # An unchanged file costs only a tiny "304 Not Modified" reply, and after an
+    # update the browser never mixes new HTML with old JavaScript or CSS.
+    location / {
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri/ =404;
+    }
+
+    # The vendored chart library only changes with its version, so it can be kept.
+    location /vendor/ {
+        add_header Cache-Control "public, max-age=2592000" always;
+        try_files $uri =404;
+    }
+
+    # The API over HTTPS, used by the dashboard and the watch
+    location /api/ {
+        proxy_pass http://127.0.0.1:5001/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+}

@@ -349,4 +349,6 @@ def get_history():
 
 if __name__ == "__main__":
     init_db()
-    app.run(host="0.0.0.0", port=5000)
+    # Only nginx, on the same machine, needs to reach the proxy. A second station
+    # runs another copy with its own WEATHER_PORT and WEATHER_DB_PATH.
+    app.run(host="127.0.0.1", port=int(os.environ.get("WEATHER_PORT", "5000")))

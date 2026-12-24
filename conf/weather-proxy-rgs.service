@@ -1,0 +1,14 @@
+# systemd service for the rgs-station proxy.
+# Install: sudo cp conf/weather-proxy-rgs.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now weather-proxy-rgs
+[Unit]
+Description=Weather station proxy (rgs-station)
+After=network.target
+
+[Service]
+ExecStart=/root/estacao/start-proxy-rgs.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
