@@ -147,7 +147,7 @@
   }
 
   function createFigure(metricName, index) {
-    if (index === 0 || METRICS[metricsOrder[index - 1]].group !== METRICS[metricName].group) {
+    if (showGroups && (index === 0 || METRICS[metricsOrder[index - 1]].group !== METRICS[metricName].group)) {
       container.insertAdjacentHTML("beforeend", groupHeading(METRICS[metricName].group));
     }
     const figure = document.createElement("figure");

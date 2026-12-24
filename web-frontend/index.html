@@ -18,106 +18,8 @@
       <div class="weather-badge" id="status-badge" role="status" data-i18n="badge.checking"></div>
     </header>
 
-    <div class="groups">
-      <section class="group group-exterior" aria-labelledby="group-exterior">
-        <header class="group-header">
-          <span class="group-icon" aria-hidden="true">🌤️</span>
-          <div>
-            <h2 id="group-exterior" data-i18n="group.exterior"></h2>
-            <p data-i18n="group.exterior.subtitle"></p>
-          </div>
-        </header>
-        <div class="current-grid">
-          <div class="metric-card" data-metric="wind">
-            <div class="metric-top">
-              <div class="metric-icon" aria-hidden="true">🌬️</div>
-              <div class="metric-label" data-i18n="metric.wind.title"></div>
-            </div>
-            <div class="metric-value-row">
-              <span class="metric-value">--</span>
-              <span class="metric-unit" id="wind-unit">km/h</span>
-            </div>
-            <div class="metric-extra unit-toggle" role="radiogroup" data-i18n-label="wind.unit">
-              <label><input type="radio" name="wind-unit" value="kmh" checked><span>km/h</span></label>
-              <label><input type="radio" name="wind-unit" value="ms"><span>m/s</span></label>
-            </div>
-            <p class="metric-age">&nbsp;</p>
-          </div>
-          <div class="metric-card" data-metric="temperature">
-            <div class="metric-top">
-              <div class="metric-icon" aria-hidden="true">🌡️</div>
-              <div class="metric-label" data-i18n="metric.temperature.title"></div>
-            </div>
-            <div class="metric-value-row">
-              <span class="metric-value">--</span>
-              <span class="metric-unit">°C</span>
-            </div>
-            <p class="metric-extra">&nbsp;</p>
-            <p class="metric-age">&nbsp;</p>
-          </div>
-          <div class="metric-card" data-metric="humidity">
-            <div class="metric-top">
-              <div class="metric-icon" aria-hidden="true">💧</div>
-              <div class="metric-label" data-i18n="metric.humidity.title"></div>
-            </div>
-            <div class="metric-value-row">
-              <span class="metric-value">--</span>
-              <span class="metric-unit">%</span>
-            </div>
-            <p class="metric-extra">&nbsp;</p>
-            <p class="metric-age">&nbsp;</p>
-          </div>
-          <div class="metric-card" data-metric="pressure">
-            <div class="metric-top">
-              <div class="metric-icon" aria-hidden="true">⏲️</div>
-              <div class="metric-label" data-i18n="metric.pressure.title"></div>
-            </div>
-            <div class="metric-value-row">
-              <span class="metric-value">--</span>
-              <span class="metric-unit">hPa</span>
-            </div>
-            <p class="metric-extra">&nbsp;</p>
-            <p class="metric-age">&nbsp;</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="group group-interior" aria-labelledby="group-interior">
-        <header class="group-header">
-          <span class="group-icon" aria-hidden="true">🏠</span>
-          <div>
-            <h2 id="group-interior" data-i18n="group.interior"></h2>
-            <p data-i18n="group.interior.subtitle"></p>
-          </div>
-        </header>
-        <div class="current-grid">
-          <div class="metric-card" data-metric="indoor_temperature">
-            <div class="metric-top">
-              <div class="metric-icon" aria-hidden="true">🌡️</div>
-              <div class="metric-label" data-i18n="metric.indoor_temperature.title"></div>
-            </div>
-            <div class="metric-value-row">
-              <span class="metric-value">--</span>
-              <span class="metric-unit">°C</span>
-            </div>
-            <p class="metric-extra">&nbsp;</p>
-            <p class="metric-age">&nbsp;</p>
-          </div>
-          <div class="metric-card" data-metric="indoor_humidity">
-            <div class="metric-top">
-              <div class="metric-icon" aria-hidden="true">💧</div>
-              <div class="metric-label" data-i18n="metric.indoor_humidity.title"></div>
-            </div>
-            <div class="metric-value-row">
-              <span class="metric-value">--</span>
-              <span class="metric-unit">%</span>
-            </div>
-            <p class="metric-extra">&nbsp;</p>
-            <p class="metric-age">&nbsp;</p>
-          </div>
-        </div>
-      </section>
-    </div>
+    <!-- Exterior/Interior panels and their cards, built by index.js from config.js. -->
+    <div class="groups" id="groups"></div>
 
     <section class="panel">
       <div class="panel-header">
@@ -161,6 +63,7 @@
     </section>
   </div>
 
+  <script src="config.js"></script>
   <script src="vendor/uPlot.iife.min.js"></script>
   <script src="i18n.js"></script>
   <script src="index.js"></script>

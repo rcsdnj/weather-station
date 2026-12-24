@@ -194,6 +194,15 @@ body {
   grid-template-columns: 1fr;
 }
 
+/* Sites without the Exterior/Interior split: one row of cards, no panels. */
+.groups-single {
+  grid-template-columns: 1fr;
+}
+
+.groups-single .current-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 /* Group headings inside the history and summary panels. */
 .section-group-title {
   --group: var(--ext);
@@ -822,7 +831,8 @@ body {
 
 @media (max-width: 480px) {
   .current-grid,
-  .group-interior .current-grid {
+  .group-interior .current-grid,
+  .groups-single .current-grid {
     grid-template-columns: 1fr;
   }
 

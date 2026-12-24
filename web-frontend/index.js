@@ -23,7 +23,16 @@ const METRICS = {
   indoor_temperature: { group: "interior", unit: "°C", icon: "🌡️", interval_s: 10 },
   indoor_humidity: { group: "interior", unit: "%", icon: "💧", interval_s: 10 }
 };
-const metricsOrder = Object.keys(METRICS);
+
+// config.js picks the metrics and the layout; without it, everything is shown, grouped.
+const SITE_CONFIG = typeof SITE === "undefined" ? {} : SITE;
+const metricsOrder = Object.keys(METRICS).filter(m => !SITE_CONFIG.metrics || SITE_CONFIG.metrics.includes(m));
+const usedGroups = Object.keys(GROUPS).filter(g => metricsOrder.some(m => METRICS[m].group === g));
+const showGroups = (SITE_CONFIG.groups ?? true) && usedGroups.length > 1;
+
+function siteHas(metricName) {
+  return metricsOrder.includes(metricName);
+}
 
 // The page polls every second, so even a 1 s sensor can look a few seconds old.
 const MIN_CURRENT_S = 4;
@@ -37,6 +46,73 @@ function groupHeading(group, tag = "h3") {
   return `<${tag} class="section-group-title section-group-${group}"><span aria-hidden="true">${GROUPS[group].icon}</span> ${t(`group.${group}`)}</${tag}>`;
 }
 const windowsOrder = ["3h", "6h", "12h", "24h"];
+
+// --- Page structure ------------------------------------------------------------
+
+function cardHtml(metricName) {
+  const metric = METRICS[metricName];
+  const wind = metricName === "wind";
+  const unit = wind
+    ? '<span class="metric-unit" id="wind-unit">km/h</span>'
+    : `<span class="metric-unit">${metric.unit}</span>`;
+  const extra = wind
+    ? `<div class="metric-extra unit-toggle" role="radiogroup" aria-label="${t("wind.unit")}">
+              <label><input type="radio" name="wind-unit" value="kmh" checked><span>km/h</span></label>
+              <label><input type="radio" name="wind-unit" value="ms"><span>m/s</span></label>
+            </div>`
+    : '<p class="metric-extra">&nbsp;</p>';
+  return `
+          <div class="metric-card" data-metric="${metricName}">
+            <div class="metric-top">
+              <div class="metric-icon" aria-hidden="true">${metric.icon}</div>
+              <div class="metric-label">${getMetricTitle(metricName)}</div>
+            </div>
+            <div class="metric-value-row">
+              <span class="metric-value">--</span>
+              ${unit}
+            </div>
+            ${extra}
+            <p class="metric-age">&nbsp;</p>
+          </div>`;
+}
+
+function buildPage() {
+  if (SITE_CONFIG.title) {
+    document.title = SITE_CONFIG.title;
+  }
+  if (SITE_CONFIG.heading) {
+    document.querySelector(".page-header h1").textContent = SITE_CONFIG.heading;
+  }
+
+  const container = document.getElementById("groups");
+  if (!showGroups) {
+    container.classList.add("groups-single");
+    container.innerHTML = `<div class="current-grid">${metricsOrder.map(cardHtml).join("")}</div>`;
+    return;
+  }
+  container.innerHTML = usedGroups.map(group => `
+      <section class="group group-${group}" aria-labelledby="group-${group}">
+        <header class="group-header">
+          <span class="group-icon" aria-hidden="true">${GROUPS[group].icon}</span>
+          <div>
+            <h2 id="group-${group}">${t(`group.${group}`)}</h2>
+            <p>${t(`group.${group}.subtitle`)}</p>
+          </div>
+        </header>
+        <div class="current-grid">${metricsOrder.filter(m => METRICS[m].group === group).map(cardHtml).join("")}
+        </div>
+      </section>`).join("");
+}
+
+buildPage();
+
+// The wind card's unit label, when this site shows wind.
+function showWindUnit() {
+  const label = document.getElementById("wind-unit");
+  if (label) {
+    label.innerText = getWindUnitLabel();
+  }
+}
 
 function loadWindUnit() {
   try {
@@ -60,7 +136,7 @@ document.querySelectorAll('input[name="wind-unit"]').forEach(el => {
   el.addEventListener("change", e => {
     windUnit = e.target.value;
     saveWindUnit();
-    document.getElementById("wind-unit").innerText = getWindUnitLabel();
+    showWindUnit();
     if (lastReading) {
       renderValues(lastReading);
     }
@@ -126,7 +202,7 @@ function renderStatsCards(data) {
     }
 
     const stats = metric.stats;
-    if (METRICS[metricName].group !== currentGroup) {
+    if (showGroups && METRICS[metricName].group !== currentGroup) {
       currentGroup = METRICS[metricName].group;
       html += groupHeading(currentGroup);
     }
@@ -242,6 +318,9 @@ function dewPointHtml(data, tempMetric, humMetric) {
 function extraLineHtml(metricName, data) {
   switch (metricName) {
     case "temperature": {
+      if (!siteHas("wind")) {
+        return null;  // feels-like needs the wind
+      }
       const temp = currentValue(data, "temperature");
       const humidity = currentValue(data, "humidity");
       const wind = currentValue(data, "wind");
@@ -263,6 +342,9 @@ function extraLineHtml(metricName, data) {
       return extraHtml(t("extra.trend"), `${trend > 0 ? "↗" : "↘"} ${withSign(trend)} hPa`);
     }
     case "indoor_temperature": {
+      if (!siteHas("temperature")) {
+        return null;
+      }
       const indoor = currentValue(data, "indoor_temperature");
       const outdoor = currentValue(data, "temperature");
       const ok = indoor !== null && outdoor !== null;
@@ -380,7 +462,7 @@ function renderValues(data) {
     const card = document.querySelector(`.metric-card[data-metric="${metricName}"]`);
     card.querySelector(".metric-value").innerText = formatMetricValue(metricName, data[metricName]?.value);
   });
-  document.getElementById("wind-unit").innerText = getWindUnitLabel();
+  showWindUnit();
 
   renderExtras(data);
   renderStatsCards(data);
@@ -403,5 +485,5 @@ function fetchData() {
     .finally(() => setTimeout(fetchData, POLL_INTERVAL_MS));
 }
 
-document.getElementById("wind-unit").innerText = getWindUnitLabel();
+showWindUnit();
 fetchData();
