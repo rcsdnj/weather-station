@@ -36,6 +36,13 @@ server {
     # "no-cache" makes the browser check with the server before reusing a file.
     # An unchanged file costs only a tiny "304 Not Modified" reply, and after an
     # update the browser never mixes new HTML with old JavaScript or CSS.
+    # This site's choice of readings and layout, instead of the default
+    # web-frontend/config.js.
+    location = /config.js {
+        add_header Cache-Control "no-cache" always;
+        alias /var/www/rgs-station/sites/rgs-station.js;
+    }
+
     location / {
         add_header Cache-Control "no-cache" always;
         try_files $uri $uri/ =404;
