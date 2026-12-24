@@ -27,10 +27,18 @@
 #include "wifi_setup.h"
 
 // Network the board opens when it finds no known Wi-Fi (see wifi_setup.h).
+// secrets.h can name it with SETUP_NETWORK_NAME.
+#ifdef SETUP_NETWORK_NAME
+const char* SETUP_NETWORK = SETUP_NETWORK_NAME;
+#else
 const char* SETUP_NETWORK = "Station-Indoor";
+#endif
 
-// Stored apart from the outdoor station (aht20-bmp280-reader).
-const char* serverUrl = "http://rcsdnj-station.duckdns.org/api/indoor";
+// The station's server comes from secrets.h, so one sketch serves every station.
+#ifndef STATION_HOST
+#error "Add STATION_HOST to secrets.h, e.g. #define STATION_HOST \"rcsdnj-station.duckdns.org\" (see secrets.example.h)"
+#endif
+const char* serverUrl = "http://" STATION_HOST "/api/indoor";
 
 #define DHTPIN D5      // DHT22 data pin
 #define DHTTYPE DHT22
